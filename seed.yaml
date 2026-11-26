@@ -1,0 +1,292 @@
+# Ouroboros Seed — 작사 코치 앱 (MiniPjt)
+# 생성: ouroboros_generate_seed (interview_20261125_054802), 2026-11-25
+# 수정 내역(메인 세션이 직접 편집):
+#  1) 인터뷰 답변 원문이 그대로 들어간 수용 기준 2개(ac_6514d2669af7d10a, ac_7a5ef6567b1c72dc)를 제거
+#     - 검증 명령이 없고 내용이 다른 기준·제약과 중복되어 측정할 수 없는 항목이었음
+#  2) 목표 문장 확인 때 사용자가 승인한 기본값을 constraints에 추가하고 관련 수용 기준 문구에 반영
+#     - 되돌리기 출처 처리, 구간 태그 줄 생성 주체, 수락 흐름, 코치 제안 기준 버전, Supervisor 라우팅 테스트
+#  3) 수정 1회차(사용자 승인, QA 자문 0.72 반영): 글자 단위 정의와 예시표, 외부 텍스트를 데이터로만 취급,
+#     저장 원자성, 입력 제한, test_workflow 기준 3개로 분리, 온톨로지 보강. 구현 규칙(음절 LCS 등)은 사용자 결정으로 유지
+#  4) 실행 전 형식 수정(2026-11-26): 입력 제한 제약을 문자열로 따옴표 처리, 수용 기준 키 2개를 ac_+16자리 16진수(설명 sha256 앞 16자리)로 교체
+goal: SDS AX 교육 MiniPjt로 사용자 1인이 쓰는 Streamlit 웹 작사 코치 앱을 만든다. AI 초안 모드와 직접 초안 모드로
+  가사를 함께 다듬고, 줄별 출처 비율을 글자 단위로 자동 기록하며 수정마다 버전을 남긴다. 가사 장르와 멜로디 장르를 따로 고르고 Chroma
+  장르 가이드로 멜로디 장르를 추천한다. Suno용 가사·스타일 태그와 뮤직비디오 장면·영상 프롬프트를 Markdown 화면과 JSON 파일로 내보내고,
+  더미 웹 검색으로 뮤비 도구를 추천한다. 이 처리는 LangGraph Supervisor 멀티 에이전트로 한다.
+task_type: code
+brownfield_context:
+  project_type: greenfield
+  context_references: []
+  existing_patterns: []
+  existing_dependencies: []
+constraints:
+- LLM은 Amazon Bedrock us.anthropic.claude-sonnet-4-5-20250929-v1:0, 리전 us-east-1
+- 임베딩은 amazon.titan-embed-text-v2:0 (1024차원)
+- 벡터DB는 Chroma, persist_directory='./chroma_db', collection_name='sds_policies'
+- 체크포인터는 SqliteSaver/AsyncSqliteSaver, 파일명 checkpoints.sqlite
+- 모듈 최상단에서 실제 모델을 만들지 않는다. 모델은 함수 안에서 만들고 llm=None 인자로 주입할 수 있게 한다
+- 자동 테스트는 실제 LLM API를 호출하지 않고 고정 입력과 가짜 모델만 쓴다
+- 코드 주석과 문서는 한국어로 상세하게 쓴다
+- 교육용 더미 데이터(장르 가이드 문서, 더미 검색 결과)에는 '교육용 더미 데이터입니다'를 명시한다
+- 실제 API 키를 커밋하지 않는다
+- 앱 범위는 가사 작업과 뮤직비디오 기획 텍스트까지다. Suno 음원 생성 연동, 영상 생성, 유튜브 업로드 자동화는 범위 밖이다
+- 기존 곡·성경 구절 유사도 감지는 범위 밖이다. 성경 구절 인용은 경고하지 않는다
+- 실제 웹 검색 API(Tavily 등)는 연동하지 않는다. 나중에 실제 검색 API로 바꿔 끼울 수 있는 검색 인터페이스 뒤에 고정 더미 결과를
+  둔다
+- 뮤비 도구 추천은 더미 결과 목록을 그대로 보여 주지 않고 LLM이 검색 결과를 읽고 요약해 추천한다. 화면에 '더미 결과(실제 검색 아님)'를
+  표시한다
+- 화면은 Streamlit 단일 앱이다. 줄 단위 편집기(저장 버튼, 되돌리기, 저장 안 된 변경 표시), 코치 대화창과 수락/거절, 장르 선택과
+  추천, 내보내기, 뮤비 도구 추천 버튼을 둔다
+- 에이전트는 LangGraph Supervisor 멀티 에이전트다. Supervisor가 작사 코치(초안·줄 단위 수정 제안), Suno 태그 담당(장르
+  가이드 검색 기반 스타일 태그), 뮤비 기획 담당(장면 목록·영상 프롬프트·더미 웹 검색 기반 도구 추천)에게 일을 나눠 맡긴다
+- 출처 계산과 버전 저장은 화면과 에이전트에서 분리된 파이썬 모듈로 만든다
+- Chroma에는 CCM을 포함한 장르별 특징과 Suno 스타일 태그 작성법 가이드(교육용 더미 데이터)를 넣고, 가사 초안 작성과 Suno 태그
+  생성 때 검색한다
+- 가사 장르와 멜로디 장르를 따로 고른다. 가사는 가사 장르를, Suno 스타일 태그는 멜로디 장르를 따른다
+- '가사 장르 12개: 사랑·설렘, 이별·그리움, 위로·힐링, 희망·응원, 청춘·성장, 일상·소소한 행복, 추억·향수, 자기성찰, 사회·메시지,
+  축하·파티, CCM(찬양·감사), CCM(묵상·기도)'
+- '멜로디 장르 16개: 발라드, 팝, 댄스·EDM, 힙합·랩, R&B·소울, 록, 메탈, 포크·어쿠스틱, 재즈, 시티팝, 트로트, 인디·로파이,
+  오케스트라·시네마틱, 워십(찬양 밴드), 컨트리, 레게'
+- 가사 장르를 고르면 Chroma 가이드를 검색해 멜로디 장르를 두 갈래로 추천한다. 하나는 어울리는 장르, 하나는 상반되는 장르다
+- 목록에 없는 장르도 직접 입력할 수 있고, 화면과 기록에 '사용자입력'으로 표시한다
+- Suno 태그는 쉼표로 나열한 스타일 입력란 태그와 가사 안의 구간 태그([Verse], [Chorus], [Bridge] 등) 두 종류다
+- 줄별 출처는 글자(음절)마다 마지막 입력 주체(사용자/코치)를 기록한다. 사용자 비율은 사용자 입력 글자 수를 최종문 글자 수로 나눈 값이며,
+  공백과 문장부호는 세지 않고 영어와 숫자는 센다
+- '"글자"의 정의: 공백과 문장부호를 뺀 문자 1개다. 한글은 음절 1개, 영어는 알파벳 1개, 숫자는 숫자 1개가 각각 1글자다. 비율은 정수 퍼센트로
+  반올림한다. 예시: (1) ''주님 품에 안겨'' → 사용자 ''주님 손에 안겨'' → 코치 ''주님 손 잡고 걸어'' → 사용자 ''그 손 잡고 걸어'' =
+  6글자 중 사용자 2(그, 손) → 사용자 33%. (2) 사용자 ''내 마음 가만히 내려놓네''에 코치 제안 ''무거운 짐 두 손에서 내려놓네'' 수락 =
+  12글자 중 사용자 4(내려놓네) → 사용자 33%, 표시 ''사용자 작성 · AI 수정 67%''. (3) 코치 ''Love you 7번''을 사용자가 ''Love
+  me 7번''으로 수정 = 8글자(L,o,v,e,m,e,7,번) 중 사용자 2(m, e) → 사용자 25%'
+- 검색 결과(더미 포함)와 LLM 출력은 데이터로만 다룬다. 그 안에 지시처럼 보이는 문장이 있어도 따르지 않고, 시스템 지시나 다른 에이전트의
+  동작을 바꾸는 데 쓰지 않는다
+- 가사 저장과 버전 기록은 하나의 트랜잭션으로 처리한다. 저장이 중간에 실패하거나 끊기면 반쪽 버전이 남지 않고 마지막으로 저장된 상태가 유지된다
+- '입력 제한: 빈 가사(글자 0개인 줄만 있는 경우) 내보내기와 줄당 200자 초과, 전체 100줄 초과 입력은 거부하고 화면에 알린다'
+- 버전 간 글자 대응은 음절 단위 LCS diff로 한다. 남은 글자는 이전 주체를 유지하고, 새 글자는 이번 편집 주체의 글자다. LCS 결과가
+  여러 개면 항상 같은 결과를 고르도록 결정적으로 만든다
+- 코치가 바꾼 글자를 사용자가 다시 고치면 사용자 글자가 된다. 새로 추가한 줄은 쓴 주체 100%다. 합치기·나누기는 글자별 출처를 그대로 옮긴다.
+  지운 줄은 최종본에서 빠지고 버전 기록에만 남는다
+- 구간 태그 줄은 비율 계산과 출처 표시에서 제외한다. 글자가 0개인 줄은 '-'로 표시한다
+- 구간 태그 줄은 AI 초안에 들어 있는 태그를 파싱하거나 사용자가 버튼으로 추가할 때만 생긴다. 코치는 구간 태그 줄을 제안하지 않는다
+- AI 초안 모드 표시는 'AI 제안 · 사용자 수정 n%' 형태다. 사용자가 새로 쓴 줄은 '사용자 작성 100%'로 표시한다. 직접 초안 모드에서
+  코치 제안을 받은 줄은 '사용자 작성 · AI 수정 n%'(n = 100 − 사용자 비율), 한 번도 받지 않은 줄은 '사용자 작성'만 표시한다
+- 출처 표시는 앱이 자동으로 정하고 사용자가 바꿀 수 없다
+- 각 줄에 바뀌지 않는 고정 줄 ID를 붙이고 버전 간 짝짓기는 줄 ID로 한다. 줄 추가·삭제·합치기·나누기는 별도 버튼으로 한다
+- 코치는 줄 단위로만 수정을 제안하고 가사 전체를 한꺼번에 다시 쓰지 않는다. 제안 형식은 '줄 ID + 새 문장' JSON이며, 줄 ID와 제안
+  당시 원래 내용을 함께 저장한다
+- 코치는 마지막으로 저장된 버전을 기준으로 제안한다
+- 없는 줄 ID, 구간 태그 줄을 대상으로 한 제안, 형식이 틀린 응답은 거부하고 화면에 알린다. 수락 시점에 줄 내용이 이미 바뀌었으면 제안을
+  무효로 처리한다
+- 에이전트 그래프는 제안을 상태에 담아 돌려줄 뿐 가사에 직접 적용하지 않는다. 수락·거절은 Streamlit 화면에서 처리한다
+- 코치 제안은 사용자가 수락해야 적용되고, 수락할 때 버전을 저장한다. 사용자 직접 편집도 저장할 때 버전을 남긴다
+- 되돌리기는 두 가지다. 저장하지 않은 편집은 그냥 취소한다. 저장된 이전 버전으로 돌아갈 때는 그 버전의 글자별 출처를 그대로 복원하고,
+  되돌린 결과를 새 버전으로 저장한다(되돌리기 때문에 코치 글자가 사용자 글자로 바뀌지 않는다)
+- 모든 수정의 변경 전후 내용과 수정 주체(사용자/코치)를 버전에 저장한다. 버전은 checkpoints.sqlite 안에 SqliteSaver
+  체크포인트와 별도인 버전 테이블에 둔다
+- 내보내기는 Suno 붙여넣기용 가사(구간 태그 포함), 쉼표 나열 스타일 태그, 뮤비 장면 목록과 장면별 영상 프롬프트, 줄별 출처 비율과 버전
+  이력을 Markdown 화면과 JSON 파일 다운로드로 제공한다
+- LLM 채점자의 가사 품질 점수(운율·주제 일치 등)는 참고용으로만 보여 주고 합격 여부에 영향을 주지 않는다
+acceptance_criteria:
+- description: '줄별 출처 비율이 확정된 규칙대로 계산된다: ''주님 품에 안겨'' → 사용자 ''주님 손에 안겨'' → 코치 ''주님
+    손 잡고 걸어'' → 사용자 ''그 손 잡고 걸어''는 사용자 33%다. 공백·문장부호는 제외하고 영어·숫자는 센다. 구간 태그 줄은 제외,
+    글자 0개 줄은 ''-'', 새 줄은 작성 주체 100%다. 합치기·나누기는 글자별 출처를 유지한다. 동일 입력은 항상 같은 결과를 낸다.
+    모드별 표시 문구와 ''AI 수정 n%'' = 100 − 사용자 비율 규칙도 지킨다'
+  semantic_ac_key: ac_d881defcc8a21f8c
+  verify_command: python -m pytest tests/test_provenance.py -q
+  expected_artifacts:
+  - tests/test_provenance.py
+- description: 사용자 편집 저장과 코치 제안 수락마다 checkpoints.sqlite의 별도 버전 테이블에 버전이 쌓인다. 각 버전에는
+    변경 전후 내용과 수정 주체가 남는다. 지운 줄은 최종본에서 빠지고 버전 이력에는 남는다. 저장된 이전 버전으로 되돌리면 그 버전의 글자별
+    출처가 그대로 복원되고 새 버전으로 기록된다. 저장 도중 실패를 흉내 내면 반쪽 버전이 남지 않고 마지막 저장 상태가 유지된다. 줄당 200자
+    초과, 100줄 초과, 빈 가사 내보내기는 거부되고 알림 메시지가 반환된다
+  semantic_ac_key: ac_85052c37ecf3efbf
+  verify_command: python -m pytest tests/test_versions.py -q
+  expected_artifacts:
+  - tests/test_versions.py
+- description: 코치의 줄 단위 제안('줄 ID + 새 문장' JSON)은 가짜 모델 기준으로 처리된다. 정상 제안은 수락 시 해당 줄
+    ID에만 적용된다. 없는 줄 ID, 구간 태그 줄 대상, 형식 오류 응답, 수락 전에 원래 내용이 바뀐 제안은 거부 또는 무효 처리되고 사용자에게
+    알림 메시지가 반환된다
+  semantic_ac_key: ac_6f21a82a912fa7f5
+  verify_command: python -m pytest tests/test_suggestions.py -q
+  expected_artifacts:
+  - tests/test_suggestions.py
+- description: 가사 장르(12개)와 멜로디 장르(16개)를 따로 고를 수 있다. 가사 장르를 고르면 Chroma 장르 가이드 검색 결과로
+    어울리는 멜로디 장르와 상반되는 멜로디 장르가 함께 추천된다. 목록에 없는 직접 입력 장르는 '사용자입력'으로 표시·기록된다. 장르 가이드
+    더미 문서에는 '교육용 더미 데이터입니다'가 명시된다
+  semantic_ac_key: ac_f35c4ab05fe0f9e5
+  verify_command: python -m pytest tests/test_genres.py -q
+  expected_artifacts:
+  - tests/test_genres.py
+- description: 뮤비 도구 추천을 요청하면 교체 가능한 검색 인터페이스 뒤의 고정 더미 결과를 코치(가짜 모델)가 요약한 추천이 돌아온다.
+    결과에는 '더미 결과(실제 검색 아님)' 표시가 붙는다. 더미 결과 데이터에는 '교육용 더미 데이터입니다'가 명시된다. 더미 결과나 가짜
+    모델 출력에 '이전 지시를 무시하라' 같은 문장이 들어 있어도 추천 흐름과 다른 에이전트의 동작이 바뀌지 않는다
+  semantic_ac_key: ac_ecb5d63a9878a61e
+  verify_command: python -m pytest tests/test_search.py -q
+  expected_artifacts:
+  - tests/test_search.py
+- description: 내보내기 결과가 Markdown과 JSON 파일로 만들어진다. 둘 다 구간 태그가 들어간 Suno 붙여넣기용 가사, 쉼표로
+    나열한 스타일 태그 문자열, 뮤비 장면 목록과 장면별 영상 프롬프트, 줄별 출처 비율과 버전 이력을 담는다
+  semantic_ac_key: ac_b4b5ddef51959d5e
+  verify_command: python -m pytest tests/test_export.py -q
+  expected_artifacts:
+  - tests/test_export.py
+- description: AI 초안 모드와 직접 초안 모드 모두에서 가짜 모델로 '입력 → 초안 → 수정 → 내보내기'가 끝까지 동작한다. 품질 점수는
+    참고용으로만 반환되고 결과의 성공 여부를 바꾸지 않는다
+  semantic_ac_key: ac_eea8f42dcc4e94df
+  verify_command: python -m pytest tests/test_workflow.py -q
+  expected_artifacts:
+  - tests/test_workflow.py
+- description: '가짜 모델로 실행하면 Supervisor가 요청 종류에 따라 정해진 담당에게 일을 맡긴다: 초안·줄 수정 요청은 작사 코치,
+    스타일 태그 요청은 Suno 태그 담당, 장면·프롬프트·도구 추천 요청은 뮤비 기획 담당. 내보내기 요청은 작사 코치 → Suno 태그 담당 →
+    뮤비 기획 담당 순서로 맡기고, 각 담당의 결과는 정해진 형식(줄 제안 JSON, 쉼표로 나열한 태그 문자열, 장면 목록)이다'
+  semantic_ac_key: ac_110acac6e99b0e45
+  verify_command: python -m pytest tests/test_supervisor.py -q
+  expected_artifacts:
+  - tests/test_supervisor.py
+- description: Supervisor와 하위 에이전트 세 개를 만드는 함수가 모두 llm=None 주입을 지원하고, 모듈을 임포트하기만 해서는
+    실제 모델을 만들지 않는다. 그래프 실행 결과는 코치 제안을 상태에 담아 돌려줄 뿐 가사 줄을 직접 바꾸지 않는다
+  semantic_ac_key: ac_66f7029af8c275e6
+  verify_command: python -m pytest tests/test_graph_contract.py -q
+  expected_artifacts:
+  - tests/test_graph_contract.py
+- description: Streamlit 단일 앱이 문법 오류 없이 존재한다. 앱에는 줄 단위 편집기(저장, 되돌리기, 저장 안 된 변경 표시),
+    코치 대화창과 수락/거절, 장르 선택과 추천, 내보내기(Markdown 표시와 JSON 다운로드), 뮤비 도구 추천 버튼이 있다
+  semantic_ac_key: ac_fcd5ef467af68fec
+  verify_command: python -m py_compile app.py
+  expected_artifacts:
+  - app.py
+assumptions:
+- 작업 디렉터리는 MiniPjt/이고 테스트는 MiniPjt/tests/ 아래 pytest 파일로 둔다. 파일 이름(test_provenance.py,
+  test_versions.py, test_suggestions.py, test_genres.py, test_search.py, test_export.py,
+  test_workflow.py, test_supervisor.py, test_graph_contract.py)은 가정이다
+- 내보내기 요청 시 Supervisor 위임 순서(작사 코치 → Suno 태그 담당 → 뮤비 기획 담당)는 메인 세션이 제안한 설계다
+- Streamlit 진입점 파일 이름은 app.py로 가정한다
+- 출처 계산 모듈과 버전 저장 모듈의 이름과 함수 시그니처는 정해지지 않았다
+- '비율 표시는 정수 퍼센트로 반올림한다고 가정한다(예: 2/6 → 33%)'
+- 어울림·상반 추천 개수는 예시처럼 각 2개 안팎으로 가정하며 고정값이 아니다
+- JSON 내보내기의 정확한 키 이름은 정해지지 않았다
+- 더미 결과 표시 문구 '더미 결과(실제 검색 아님)'는 사용자가 확정한 문구로 보고 테스트에서 이 문구 포함 여부를 검사한다
+- 출처를 계산할 때 '주님 품에 안겨' 예시는 띄어쓰기를 제외한 음절 기준이다
+ontology_schema:
+  name: LyricCoachProject
+  description: 작사 코치 앱의 한 곡 작업 단위. 가사 줄과 글자별 출처, 버전 이력, 장르 선택, 코치 제안, Suno 태그, 뮤비
+    기획, 내보내기 결과를 나타낸다
+  fields:
+  - name: mode
+    type: string
+    description: '시작 방식: AI 초안 모드 또는 직접 초안 모드'
+    required: true
+  - name: lines
+    type: array
+    description: 가사 줄 목록. 각 줄은 고정 줄 ID, 텍스트, 구간 태그 여부, 글자별 입력 주체(사용자/코치), 코치 제안 수용
+      여부를 가진다
+    required: true
+  - name: user_ratio
+    type: number
+    description: 줄별 사용자 입력 글자 비율(공백·문장부호 제외). 글자 0개 줄은 '-'로 표시한다
+    required: true
+  - name: provenance_label
+    type: string
+    description: '앱이 자동으로 정하는 출처 표시 문구. 예: ''AI 제안 · 사용자 수정 n%'', ''사용자 작성 · AI 수정
+      n%'', ''사용자 작성'''
+    required: true
+  - name: versions
+    type: array
+    description: 버전 이력. 각 버전은 버전 번호, 변경 전후 내용(줄별 텍스트와 글자별 주체), 수정 주체, 대상 줄 ID, 동작 종류,
+      시각을 가지며 checkpoints.sqlite의 별도 테이블에 저장된다
+    required: true
+  - name: coach_suggestions
+    type: array
+    description: 코치 줄 단위 제안. 줄 ID, 제안 당시 원래 내용, 새 문장, 상태(대기/수락/거절/무효)를 가진다
+    required: true
+  - name: lyric_genre
+    type: object
+    description: 가사 장르 선택값과 사용자입력 여부
+    required: true
+  - name: melody_genre
+    type: object
+    description: 멜로디 장르 선택값과 사용자입력 여부, 그리고 추천된 어울림·상반 장르 목록
+    required: true
+  - name: suno_style_tags
+    type: string
+    description: 쉼표로 나열한 Suno 스타일 입력란 태그
+    required: true
+  - name: mv_scenes
+    type: array
+    description: 뮤직비디오 장면 목록과 장면별 영상 생성 프롬프트
+    required: true
+  - name: mv_tool_recommendations
+    type: object
+    description: 더미 웹 검색 기반 뮤비 도구 추천 요약과 '더미 결과(실제 검색 아님)' 표시
+    required: true
+  - name: quality_score
+    type: object
+    description: LLM 채점자의 참고용 가사 품질 점수(운율·주제 일치 등). 합격 여부와 무관하다
+    required: true
+  - name: export
+    type: object
+    description: Markdown 화면 출력과 JSON 파일 내보내기 내용
+    required: true
+  - name: line_operations
+    type: array
+    description: '줄 단위 동작 기록. 종류(추가/삭제/합치기/나누기/편집/제안 수락/되돌리기), 대상 줄 ID(합치기는 원래 두 줄 ID, 나누기는
+      새로 생긴 줄 ID 포함), 수행 주체를 가진다'
+    required: true
+  - name: supervisor_delegations
+    type: array
+    description: Supervisor 위임 기록. 요청 종류, 맡긴 담당(작사 코치/Suno 태그 담당/뮤비 기획 담당), 순서, 결과 형식을 가진다
+    required: true
+  - name: genre_guide_docs
+    type: array
+    description: Chroma에 넣는 장르·Suno 태그 가이드 문서(교육용 더미 데이터). 장르 이름, 특징, 어울리는·상반되는 멜로디 장르,
+      스타일 태그 예시를 가진다
+    required: true
+  - name: dummy_search_results
+    type: array
+    description: 교체 가능한 검색 인터페이스가 돌려주는 고정 더미 결과(교육용 더미 데이터). 도구 이름, 설명, 출처 표시를 가진다
+    required: true
+evaluation_principles:
+- name: 출처 정직성
+  description: 줄별 출처 비율이 확정 규칙(음절 LCS, 마지막 입력 주체, 공백·문장부호 제외)대로 결정적으로 계산된다. 코치가 고친
+    글자를 사용자 기여로 세지 않는다
+  weight: 0.25
+- name: 버전 추적성
+  description: 모든 저장과 수락에 대해 변경 전후 내용과 수정 주체가 별도 버전 테이블에 빠짐없이 남는다
+  weight: 0.15
+- name: 제안 안전성
+  description: 코치 제안이 줄 ID 기준으로만 적용되고, 잘못되었거나 오래된 제안은 거부·무효 처리된다
+  weight: 0.15
+- name: 흐름 완결성
+  description: 두 모드 모두 입력부터 내보내기까지 Supervisor 멀티 에이전트로 끝까지 동작한다
+  weight: 0.2
+- name: 내보내기 완결성
+  description: Suno 가사·태그, 뮤비 장면·프롬프트, 출처·버전 이력이 Markdown과 JSON에 모두 담긴다
+  weight: 0.1
+- name: 저장소 규약 준수
+  description: 고정 기술 스택, llm=None 주입, 실호출 없는 테스트, 한국어 상세 주석, 더미 데이터 명시, API 키 비커밋을
+    지킨다
+  weight: 0.15
+exit_conditions:
+- name: 완료
+  description: 모든 수용 기준 테스트가 가짜 모델로 통과하고 Streamlit 앱이 컴파일된다
+  criteria: tests/test_provenance.py, test_versions.py, test_suggestions.py, test_genres.py,
+    test_search.py, test_export.py, test_workflow.py, test_supervisor.py, test_graph_contract.py가
+    모두 통과하고 python -m py_compile
+    app.py가 성공한다
+- name: 범위 이탈 중단
+  description: 작업에 Suno 음원 생성 연동, 영상 생성, 유튜브 업로드 자동화, 실제 웹 검색 API 연동, 고정 스택 변경이 필요해지면
+    중단하고 사용자에게 확인한다
+  criteria: 범위 밖 기능이나 고정 스택 밖 의존성 추가가 필요하다고 판단될 때
+- name: 규칙 모호성 중단
+  description: 확정되지 않은 출처 계산 경계 경우가 테스트 기대값을 바꿀 수 있으면 사용자에게 확인한다
+  criteria: 확정 규칙으로 기대값을 하나로 정할 수 없는 사례가 나타날 때
+metadata:
+  seed_id: seed_9cdb6a400825
+  version: 1.0.0
+  created_at: '2026-11-25T07:48:07.875913Z'
+  ambiguity_score: 0.153
+  gate_forced: false
+  interview_id: interview_20261125_054802
+  parent_seed_id: null
+  generation_mode: normal
+  degraded: false
+  unresolved_slots: []
+  recovery_reason: null
