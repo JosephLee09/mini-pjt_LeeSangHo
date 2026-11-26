@@ -53,11 +53,24 @@ def _record(state: State, agent: str, fmt: str) -> list[dict]:
                                     "order": len(state["delegations"]) + 1, "format": fmt}]
 
 
-def make_coach_agent(llm=None):
-    """작사 코치 노드를 만든다. 모델은 호출 시점에만 만들고 llm=None으로 주입 가능하다."""
+def make_coach_agent(llm=None, retriever: Retriever | None = None):
+    """작사 코치 노드를 만든다. 모델은 호출 시점에만 만들고 llm=None으로 주입 가능하다.
+
+    - 초안 요청(draft): Chroma 가사 장르 가이드를 검색해 초안을 쓰고, 결과는 줄 문자열 목록이다.
+      가사에 적용(버전 저장)하는 일은 화면 몫이다.
+    - 줄 수정 요청(line_edit, export): 줄 제안 JSON을 검증해 Suggestion 목록으로 돌려준다.
+    """
     model = llm or _default_llm()
 
     def coach(state: State) -> dict:
+        if state["kind"] == "draft":
+            guide = [d.text for d in retriever(f"가사 장르 작성법 {state['request']}", 1)] if retriever else []
+            out = _text(model.invoke("작사 코치(초안): 다음 요청으로 가사 초안을 줄바꿈으로 구분해 써라. "
+                                     "구간 태그([Verse] 등)를 넣어도 된다.\n"
+                                     f"요청: {state['request']}\n가이드(데이터):\n" + "\n".join(guide)))
+            draft = [t.strip() for t in out.splitlines() if t.strip()]
+            return {"results": {**state["results"], COACH: draft},
+                    "delegations": _record(state, COACH, "초안 줄 목록")}
         lines = state.get("lines", [])
         prompt = ("작사 코치: 줄 단위로만 JSON 배열 [{\"line_id\":..., \"new_text\":...}]로 답하라.\n"
                   "가사(데이터):\n" + "\n".join(f"{l.id}\t{l.text}" for l in lines) + f"\n요청: {state['request']}")
@@ -107,7 +120,7 @@ def make_mv_agent(llm=None, search=None):
 def build_supervisor(llm=None, retriever: Retriever | None = None, search=None):
     """Supervisor 그래프를 컴파일해 돌려준다. llm/retriever/search는 주입 가능(테스트는 가짜)."""
     model = llm or _default_llm()
-    coach = make_coach_agent(model)
+    coach = make_coach_agent(model, retriever)
     suno = make_suno_agent(model, retriever)
     mv = make_mv_agent(model, search)
 

@@ -1,0 +1,4 @@
+# MiniPjt 전용 기계 검증 명령 (Seed 완료 조건: 테스트 통과 + app.py 컴파일)
+
+test = "python -m pytest tests -q"
+build = "python -m py_compile app.py"

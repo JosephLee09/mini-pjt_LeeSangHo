@@ -48,6 +48,19 @@ def test_export_order_and_formats():
     assert LINES[0].text == "주님 품에 안겨"  # 그래프는 가사에 적용하지 않는다
 
 
+def test_draft_goes_through_coach_with_guide():
+    """초안 요청도 Supervisor → 작사 코치로 가고, 장르 가이드를 데이터로 넣어 줄 목록을 돌려준다."""
+    class Draft(FakeLLM):
+        def invoke(self, p):
+            self.prompts.append(p)
+            return "[Verse]\n주님 품에 안겨\n\n감사의 노래"
+    llm = Draft()
+    st = run_request("draft", "가사 장르 'CCM(찬양·감사)'", llm=llm, retriever=lambda q, k: GUIDE_DOCS[:k])
+    assert st["results"][COACH] == ["[Verse]", "주님 품에 안겨", "감사의 노래"]
+    assert st["delegations"][0]["format"] == "초안 줄 목록"
+    assert llm.prompts[0].startswith("작사 코치(초안)") and GUIDE_DOCS[0].text in llm.prompts[0]
+
+
 def test_bad_coach_output_rejected_and_unknown_kind():
     class Bad(FakeLLM):
         def invoke(self, p):

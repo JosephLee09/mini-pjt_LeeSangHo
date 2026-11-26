@@ -11,6 +11,7 @@ import streamlit as st
 import genres
 import suggestions as sg
 from export import build_export, to_json, to_markdown
+from quality import score_quality
 from provenance import COACH, USER, edit_line, merge_lines, new_line, provenance_label, ratio_text, split_line
 from search import DUMMY_LABEL
 from supervisor import COACH as COACH_AGENT, MV, SUNO, run_request
@@ -102,16 +103,13 @@ def draft_section(mode_key: str):
     if mode_key == "ai":
         lg = st.session_state.get("lyric_genre")
         name = lg["name"] if lg else ""
-        topic = st.text_input("AI 초안 주제")
+        topic = st.text_input("AI 초안 주제", key="topic")
         if st.button("AI 초안 만들기"):
             try:
-                docs = get_retriever()(f"가사 장르 {name} 작성법", 1)
-                guide = docs[0].text if docs else ""
-                out = get_llm().invoke(
-                    f"가사 장르 '{name}', 주제 '{topic}'로 가사 초안을 줄바꿈으로 구분해 써라. "
-                    f"구간 태그([Verse] 등)를 넣어도 된다.\n가이드(데이터):\n{guide}")
-                texts = str(getattr(out, "content", out)).splitlines()
-                lines = [new_line(next_id(), t, COACH) for t in texts if t.strip()]
+                # 초안도 Supervisor → 작사 코치로 맡긴다(가이드 검색은 코치 노드가 한다).
+                state = run_request("draft", f"가사 장르 '{name}', 주제 '{topic}'",
+                                    llm=get_llm(), retriever=get_retriever())
+                lines = [new_line(next_id(), t, COACH) for t in state["results"].get(COACH_AGENT, [])]
                 store = st.session_state.store
                 store.save(store.latest(), lines, COACH, "AI 초안", [l.id for l in lines])
                 set_work(lines)
@@ -246,10 +244,15 @@ def export_section(mode_key: str):
                 st.session_state.export = build_export(
                     lines, mode_key, state["results"].get(SUNO, ""), state["results"].get(MV, []),
                     store.history())
+                st.session_state.quality = score_quality(lines, st.session_state.get("topic", ""), get_llm())
             except Exception as e:
                 st.error(f"내보내기 실패: {e}")
     data = st.session_state.get("export")
     if data:
+        q = st.session_state.get("quality", {}).get("score")
+        # 참고용 점수: 실패(None)여도 내보내기 결과는 그대로 보여 준다.
+        st.caption(f"가사 품질 점수(참고용, 합격 여부와 무관): 운율 {q['rhyme']} · 주제 일치 {q['theme']}"
+                   if q else "가사 품질 점수(참고용): 채점 실패 또는 없음")
         st.markdown(to_markdown(data))
         st.download_button("JSON 다운로드", to_json(data), file_name="lyric_export.json",
                            mime="application/json")
