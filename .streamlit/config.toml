@@ -1,0 +1,4 @@
+# Streamlit 설정 (MiniPjt 작사 코치 앱)
+# toolbarMode = "viewer": 우측 상단 Deploy 버튼과 개발자 메뉴를 숨긴다(이 앱은 Streamlit Cloud에 배포하지 않음).
+[client]
+toolbarMode = "viewer"

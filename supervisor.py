@@ -4,6 +4,7 @@ Supervisor가 요청 종류에 따라 담당(작사 코치 / Suno 태그 담당 
 - 초안·줄 수정 요청 → 작사 코치 (결과: 줄 제안 JSON 문자열 검증 후 Suggestion 목록)
 - 스타일 태그 요청 → Suno 태그 담당 (결과: 쉼표로 나열한 태그 문자열)
 - 장면·프롬프트·도구 추천 요청 → 뮤비 기획 담당 (결과: 장면 목록, 도구 추천은 요약 dict)
+- 장면 이미지 요청(cover) → 뮤비 기획 담당 (결과: 노래 제목이 들어간 SVG 문자열, 실패 시 빈 문자열)
 - 내보내기 요청 → 작사 코치 → Suno 태그 담당 → 뮤비 기획 담당 순서
 
 그래프는 제안을 상태에 담아 돌려줄 뿐 가사에 적용하지 않는다(수락·거절은 화면 몫).
@@ -12,7 +13,8 @@ Supervisor가 요청 종류에 따라 담당(작사 코치 / Suno 태그 담당 
 """
 from __future__ import annotations
 
-import json
+import html
+import re
 from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -20,7 +22,7 @@ from langgraph.graph import END, START, StateGraph
 from genres import MELODY_GENRES, Retriever
 from provenance import Line
 from search import _default_llm, recommend_mv_tools
-from suggestions import parse_suggestions
+from suggestions import COACH_RULE, lines_prompt, load_llm_json, parse_suggestions
 
 COACH, SUNO, MV = "작사 코치", "Suno 태그 담당", "뮤비 기획 담당"
 
@@ -28,7 +30,7 @@ COACH, SUNO, MV = "작사 코치", "Suno 태그 담당", "뮤비 기획 담당"
 ROUTES: dict[str, list[str]] = {
     "draft": [COACH], "line_edit": [COACH],
     "style_tags": [SUNO],
-    "scenes": [MV], "prompts": [MV], "tool_recommend": [MV],
+    "scenes": [MV], "prompts": [MV], "tool_recommend": [MV], "cover": [MV],
     "export": [COACH, SUNO, MV],
 }
 
@@ -38,6 +40,7 @@ class State(TypedDict, total=False):
     request: str
     lines: list[Line]
     melody_genre: str
+    context: str              # 곡 정보(노래 제목·가사 장르·멜로디 장르). 코치가 초안·제안 때 참고한다
     plan: list[str]
     delegations: list[dict]   # 위임 기록: 요청 종류, 담당, 순서, 결과 형식
     results: dict[str, Any]   # 담당 이름 → 결과
@@ -63,17 +66,21 @@ def make_coach_agent(llm=None, retriever: Retriever | None = None):
     model = llm or _default_llm()
 
     def coach(state: State) -> dict:
+        info = f"곡 정보(데이터):\n{state['context']}\n" if state.get("context") else ""
         if state["kind"] == "draft":
-            guide = [d.text for d in retriever(f"가사 장르 작성법 {state['request']}", 1)] if retriever else []
-            out = _text(model.invoke("작사 코치(초안): 다음 요청으로 가사 초안을 줄바꿈으로 구분해 써라. "
-                                     "구간 태그([Verse] 등)를 넣어도 된다.\n"
-                                     f"요청: {state['request']}\n가이드(데이터):\n" + "\n".join(guide)))
-            draft = [t.strip() for t in out.splitlines() if t.strip()]
+            query = f"가사 장르 작성법 {state.get('context') or state['request']}"
+            guide = [d.text for d in retriever(query, 1)] if retriever else []
+            out = _text(model.invoke("작사 코치(초안): 곡 정보와 요청에 맞춰 가사 초안을 줄바꿈으로 구분해 써라. "
+                                     "가사는 가사 장르의 분위기를, 운율과 길이는 멜로디 장르를 따른다. "
+                                     "구간 태그([Verse] 등)를 넣어도 된다. 가사 줄만 쓰고 설명은 쓰지 않는다.\n"
+                                     + info + f"요청: {state['request']}\n가이드(데이터):\n" + "\n".join(guide)))
+            # 모델이 붙이는 Markdown 제목(#)·코드 블록 표시(```)는 가사가 아니므로 뺀다.
+            draft = [t.strip() for t in out.splitlines() if t.strip() and not t.strip().startswith(("#", "```"))]
             return {"results": {**state["results"], COACH: draft},
                     "delegations": _record(state, COACH, "초안 줄 목록")}
         lines = state.get("lines", [])
-        prompt = ("작사 코치: 줄 단위로만 JSON 배열 [{\"line_id\":..., \"new_text\":...}]로 답하라.\n"
-                  "가사(데이터):\n" + "\n".join(f"{l.id}\t{l.text}" for l in lines) + f"\n요청: {state['request']}")
+        prompt = ("작사 코치: " + COACH_RULE + "곡 정보와 전체 가사의 흐름·운율을 고려해 제안한다.\n" + info
+                  + "가사(데이터):\n" + lines_prompt(lines) + f"\n요청: {state['request']}")
         sugg, notes = parse_suggestions(_text(model.invoke(prompt)), lines)
         return {"results": {**state["results"], COACH: sugg}, "notes": state["notes"] + notes,
                 "delegations": _record(state, COACH, "줄 제안 JSON")}
@@ -94,6 +101,24 @@ def make_suno_agent(llm=None, retriever: Retriever | None = None):
     return suno
 
 
+_SVG_RE = re.compile(r"<svg\b.*?</svg>", re.S | re.I)
+# 화면에 그리는 LLM 출력이므로 스크립트·이벤트 속성·외부 링크(내부 #참조 제외)가 있으면 버린다.
+_UNSAFE_SVG_RE = re.compile(r"<script|<foreignObject|\son\w+\s*=|(?:href|src)\s*=\s*[\"'](?!#)", re.I)
+
+
+def clean_svg(raw: str, title: str) -> str:
+    """LLM 응답에서 SVG 한 개를 꺼낸다. 위험한 내용이면 빈 문자열. 제목이 빠졌으면 아래쪽에 제목 글자를 덧붙인다."""
+    m = _SVG_RE.search(str(raw))
+    if not m or _UNSAFE_SVG_RE.search(m.group(0)):
+        return ""
+    svg, t = m.group(0), html.escape(title)
+    if title not in svg and t not in svg:
+        end = svg.lower().rfind("</svg>")
+        svg = (svg[:end] + f'<text x="50%" y="92%" text-anchor="middle" font-size="48" font-family="sans-serif" '
+               f'fill="#ffffff" stroke="#000000" stroke-width="1">{t}</text></svg>')
+    return svg
+
+
 def make_mv_agent(llm=None, search=None):
     """뮤비 기획 담당 노드를 만든다(llm=None 주입 가능)."""
     model = llm or _default_llm()
@@ -103,12 +128,23 @@ def make_mv_agent(llm=None, search=None):
         if state["kind"] == "tool_recommend":
             res[MV] = recommend_mv_tools(state["request"], llm=model, search=search)
             fmt = "도구 추천 요약"
+        elif state["kind"] == "cover":
+            lyrics = "\n".join(l.text for l in state.get("lines", []) if not l.is_tag)
+            info = f"곡 정보(데이터):\n{state['context']}\n" if state.get("context") else ""
+            out = _text(model.invoke(
+                "뮤비 기획 담당(장면 이미지): 이 노래를 가장 잘 표현하는 장면 한 장을 SVG 코드로 그려라. "
+                f"노래 제목 '{state['request']}'을 <text>로 그림 안에 크게 넣는다. "
+                "viewBox=\"0 0 1024 576\", 배경부터 꽉 채운 일러스트로 그리고, 그라데이션·도형으로 분위기를 살린다. "
+                "외부 이미지·외부 폰트·스크립트·링크는 쓰지 않고 font-family는 sans-serif로 한다. "
+                "<svg>...</svg> 코드만 답한다.\n" + info + f"가사(데이터):\n{lyrics}"))
+            res[MV] = clean_svg(out, state["request"])
+            fmt = "장면 이미지 SVG"
         else:
             lyrics = "\n".join(l.text for l in state.get("lines", []) if not l.is_tag)
             out = _text(model.invoke("뮤비 기획 담당: 장면 목록을 JSON 배열 [{\"scene\":..., \"prompt\":...}]로 답하라.\n"
                                      f"가사(데이터):\n{lyrics}"))
             try:
-                scenes = [s for s in json.loads(out) if isinstance(s, dict) and "scene" in s and "prompt" in s]
+                scenes = [s for s in load_llm_json(out) if isinstance(s, dict) and "scene" in s and "prompt" in s]
             except (TypeError, ValueError):
                 scenes = []
             res[MV] = scenes
@@ -147,7 +183,9 @@ def build_supervisor(llm=None, retriever: Retriever | None = None, search=None):
 
 
 def run_request(kind: str, request: str = "", lines: list[Line] | None = None,
-                melody_genre: str = "", llm=None, retriever: Retriever | None = None, search=None) -> State:
+                melody_genre: str = "", llm=None, retriever: Retriever | None = None, search=None,
+                context: str = "") -> State:
     """요청 한 건을 Supervisor에 맡기고 최종 상태(위임 기록·결과·알림)를 돌려준다."""
     graph = build_supervisor(llm, retriever, search)
-    return graph.invoke({"kind": kind, "request": request, "lines": lines or [], "melody_genre": melody_genre})
+    return graph.invoke({"kind": kind, "request": request, "lines": lines or [], "melody_genre": melody_genre,
+                         "context": context})

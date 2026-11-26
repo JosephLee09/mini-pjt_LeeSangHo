@@ -1,6 +1,6 @@
 """줄별 출처 비율 계산 테스트 (가짜 모델·실호출 없음)."""
 from provenance import (COACH, USER, edit_line, merge_lines, new_line,
-                        provenance_label, ratio_text, split_line, user_ratio)
+                        provenance_label, ratio_text, user_ratio)
 
 
 def test_example1_chain_33():
@@ -39,7 +39,7 @@ def test_new_line_100_and_labels():
     assert provenance_label(u, "ai") == "사용자 작성 100%"
     assert provenance_label(u, "direct") == "사용자 작성"
     a = edit_line(new_line("L", "하늘 아래", COACH), "하늘 위로", USER)
-    assert provenance_label(a, "ai") == f"AI 제안 · 사용자 수정 {user_ratio(a)}%"
+    assert provenance_label(a, "ai") == f"AI 제안 {100 - user_ratio(a)}%, 사용자 수정 {user_ratio(a)}%"
 
 
 def test_coach_rewrite_of_user_char_not_user():
@@ -47,13 +47,11 @@ def test_coach_rewrite_of_user_char_not_user():
     assert user_ratio(ln) == 67
 
 
-def test_merge_split_keep_provenance():
+def test_merge_keeps_provenance():
     a = edit_line(new_line("A", "가나", COACH), "가다", USER)  # 가(coach) 다(user)
     b = new_line("B", "라마", USER)
     m = merge_lines(a, b)
     assert [w for _, w in m.cells] == [COACH, USER, USER, USER] and user_ratio(m) == 75
-    h, t = split_line(m, 2, "C")
-    assert (h.id, t.id) == ("A", "C") and user_ratio(h) == 50 and user_ratio(t) == 100
 
 
 def test_deterministic():

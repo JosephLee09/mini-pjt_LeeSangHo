@@ -31,10 +31,31 @@ def run(kind, **kw):
 
 
 @pytest.mark.parametrize("kind,agent", [("draft", COACH), ("line_edit", COACH), ("style_tags", SUNO),
-                                        ("scenes", MV), ("prompts", MV), ("tool_recommend", MV)])
+                                        ("scenes", MV), ("prompts", MV), ("tool_recommend", MV),
+                                        ("cover", MV)])
 def test_single_delegation(kind, agent):
     st = run(kind)
     assert [d["agent"] for d in st["delegations"]] == [agent]
+
+
+def test_cover_svg_has_title_and_unsafe_svg_dropped():
+    """장면 이미지: 응답 앞뒤 설명은 버리고 SVG만, 제목이 없으면 덧붙이고, 스크립트·외부 링크가 있으면 버린다."""
+    from supervisor import clean_svg
+
+    class Cover(FakeLLM):
+        def invoke(self, p):
+            self.prompts.append(p)
+            return '그림입니다\n<svg viewBox="0 0 1024 576"><rect width="1024" height="576"/></svg>\n끝'
+    llm = Cover()
+    st = run_request("cover", "새벽 기도", LINES, llm=llm, context="노래 제목: 새벽 기도")
+    svg = st["results"][MV]
+    assert svg.startswith("<svg") and svg.endswith("</svg>") and "새벽 기도" in svg and "그림입니다" not in svg
+    assert st["delegations"][0]["format"] == "장면 이미지 SVG" and "주님 품에 안겨" in llm.prompts[0]
+    assert clean_svg('<svg><text>A &amp; B</text></svg>', "A & B").count("A &amp; B") == 1  # 이미 있으면 안 덧붙임
+    assert clean_svg('<svg><defs><linearGradient id="g"/></defs><use href="#g"/></svg>', "t")  # 내부 참조는 허용
+    for bad in ('<svg><script>x</script></svg>', '<svg onload="x"></svg>',
+                '<svg><image href="http://evil/x.png"/></svg>', "SVG 없음"):
+        assert clean_svg(bad, "t") == ""
 
 
 def test_export_order_and_formats():
@@ -73,3 +94,14 @@ def test_bad_coach_output_rejected_and_unknown_kind():
 
 def test_tool_recommend_labels_dummy():
     assert "더미 결과(실제 검색 아님)" in run("tool_recommend")["results"][MV]["label"]
+
+
+def test_coach_sees_song_context_and_all_lines():
+    """행 하나만 고쳐 달라고 해도 코치 프롬프트에는 곡 정보와 전체 가사가 들어간다."""
+    llm = FakeLLM()
+    ctx = "노래 제목: 새벽 기도\n가사 장르: CCM(묵상·기도)\n멜로디 장르: 발라드"
+    run_request("line_edit", "1행(L1)만 고쳐라: 따뜻하게", LINES, llm=llm, context=ctx)
+    run_request("draft", "주제: 감사", melody_genre="발라드", llm=llm, context=ctx)
+    edit, draft = llm.prompts
+    assert ctx in edit and "1행\tL1\t주님 품에 안겨" in edit and "2행\tL2\t[Verse]" in edit
+    assert ctx in draft and draft.startswith("작사 코치(초안)")

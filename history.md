@@ -241,3 +241,264 @@
 - **수행**: Ouroboros 로그와 `project_identity.py` 확인. MiniPjt 경로 자체는 정상 해석됨(project_root=sds-ax-training, workspace_path=MiniPjt). Ouroboros는 실행을 마지막 커밋(69218f5)에서 만든 별도 worktree(`~/.ouroboros/worktrees/sds-ax-training/orch_12b789cfd908`)에서 돌리는데, MiniPjt 폴더가 아직 git에 커밋되지 않은(untracked) 상태라 worktree 안에 MiniPjt 폴더가 없어서 실패함을 확인
 - **결과**: 다시 실행하려면 MiniPjt(agents.md, service.md, history.md, seed.yaml)를 커밋해야 함. 커밋 여부 사용자 확인 대기. 실패한 실행이 남긴 worktree 1개는 그대로 둠
 - **서브에이전트**: general-purpose 1개 — 재실행 관찰자(실패 원인 보고)
+
+### 40. MiniPjt 커밋 후 세 번째 실행
+- **요청**: MiniPjt 문서를 커밋하고 다시 실행
+- **수행**: 비밀값 검사(해당 없음) 후 `agents.md`, `service.md`, `history.md`, `seed.yaml` 4개만 `main`에 커밋(`439f0a6`, `.archify`·`.ouroboros` 폴더와 상위 폴더의 다른 미추적 파일은 제외). 세 번째 실행 시작: job `job_c0b5ba296f16`, session `orch_aa374a7561c8`, execution `exec_0dee5f038102`, quality_first
+- **결과**: 실행 대기열 등록. 결과 대기 중
+- **서브에이전트**: general-purpose 1개 — 세 번째 실행 관찰자(진행 추적 중)
+
+### 41. 세 번째 실행 완료와 결과 확인
+- **요청**: (40번 실행의 후속) 관찰 에이전트가 실행 완료(수용 기준 10/10, 모두 첫 시도에 완료, 약 12분)를 보고
+- **수행**: worktree(`~/.ouroboros/worktrees/sds-ax-training/orch_aa374a7561c8`, 브랜치 `ooo/orch_aa374a7561c8`)에서 직접 확인. `pytest tests` 54개 통과, `py_compile app.py` 성공. 고정 스택(Sonnet 4.5 모델 ID, Titan v2, us-east-1, chroma_db/sds_policies, checkpoints.sqlite), 더미 데이터 문구, 최상단 모델 생성 없음, API 키 없음을 grep으로 확인. 생성 파일: app.py, provenance.py, versions.py, suggestions.py, genres.py, search.py, export.py, quality.py, supervisor.py와 tests 10개(코드 약 1,000줄, 테스트 제외)
+- **결과**: 결과물은 worktree에 스테이징만 되어 있고 커밋·main 병합 전. 실행기는 "정식 평가 대기열 등록"이라고 했지만 평가 job ID를 찾을 수 없어 평가 판정(APPROVED 여부)은 미확인
+- **서브에이전트**: general-purpose 1개 — 세 번째 실행 관찰자(완료 보고)
+
+### 42. 정식 평가(ooo evaluate) 실행
+- **요청**: main 병합 전에 정식 평가부터 진행
+- **수행**: worktree의 `MiniPjt/.ouroboros/mechanical.toml` 작성(`python -m pytest tests -q`, `python -m py_compile app.py`). 루트 자동 생성본은 Day 폴더 테스트까지 수집하므로 쓰지 않음. 평가 시작: job `job_6911d0e2a434`, 자동 수정 루프(Ralph) 끔
+- **결과**: **APPROVED**
+  - 1단계: 빌드(py_compile) 통과. 테스트는 평가기가 "명령 미설정"으로 건너뜀(직접 실행 결과는 54개 통과)
+  - 2단계: 점수 0.84, 목표 일치 0.85, 이탈 0.18
+  - 지적 사항 2건(grep으로 확인):
+    - `app.py:110`이 AI 초안을 Supervisor(`run_request('draft')`)를 거치지 않고 모델로 직접 생성함
+    - `quality.score_quality`가 화면에서 호출되지 않음
+- **서브에이전트**: general-purpose(haiku) 1개 — 평가 관찰자(판정 보고)
+
+### 43. 평가 지적 2건 수정 후 main 병합
+- **요청**: 지적된 두 가지를 고친 뒤 병합
+- **수행**: worktree에서 수정
+  - `supervisor.py`: 작사 코치 노드가 초안 요청(draft)을 받으면 Chroma 가사 장르 가이드를 검색해 초안 줄 목록을 돌려줌
+  - `app.py`: AI 초안을 `run_request('draft')`로 처리. 내보내기 화면에 참고용 품질 점수(`score_quality`) 표시
+  - `tests/test_supervisor.py`: 초안 위임 테스트 1개 추가
+  - Ouroboros가 루트에 자동 생성한 `.ouroboros/mechanical.toml`은 Day 폴더까지 테스트하므로 제거하고, `MiniPjt/.ouroboros/mechanical.toml`만 남김
+- **결과**:
+  - 커밋 `0e7d299`를 만들고, Ouroboros 체크포인트 커밋 `f4556e8`과 함께 main에 fast-forward 병합(push 안 함)
+  - main에서 테스트 55개 통과, app.py 컴파일 성공
+
+### 44. Streamlit 화면 직접 확인
+- **요청**: 앱 화면을 직접 확인
+- **수행**:
+  - 시스템 Python에 `streamlit` 1.67.0 설치(`requirements.txt`에는 아직 없음)
+  - 실행 설정 `.claude/launch.json`(이름 `lyric-coach`, 포트 8501) 추가
+  - 앱 내장 브라우저에서 실행: 줄 추가 → '주님 손 잡고 걸어' 입력 → 저장
+- **결과**:
+  - 섹션 6개가 모두 렌더링됨
+  - 저장 후 출처 표시 '100% · 사용자 작성 100%'와 버전 'v1 · user · 편집' 확인
+  - 시험 저장으로 `checkpoints.sqlite`(gitignore 대상)에 버전 1개가 생김
+  - Bedrock 호출이 필요한 기능(AI 초안, 코치, 장르 추천, 내보내기, 도구 추천)은 누르지 않음
+
+### 45. 직접 초안 모드 '줄 추가' 오류 수정
+- **요청**: 직접 초안 모드에서 '줄 추가'를 누르면 오류가 남
+- **원인**: `set_work`가 같은 실행 안에서 이미 만들어진 줄 입력 위젯의 값을 바꿈(`StreamlitWidgetAlreadyInstantiatedError`)
+  - 줄이 하나 이상 있을 때만 남
+  - 삭제·합치기·나누기·구간 태그 추가·편집 취소·되돌리기·제안 수락도 같은 경로를 탐
+- **수행**:
+  - `app.py`: `set_work`는 표시만 해 두고, 새 함수 `apply_pending_text()`가 편집기 위젯을 만들기 전에 값을 반영하게 함
+  - 글자 0개 줄의 출처 '-'가 Markdown 목록 점으로 보이던 문제를 이스케이프로 수정
+  - `tests/test_app_ui.py` 추가: Streamlit AppTest로 줄 추가 2회 → 입력 → 저장 → 삭제
+    - 수정 전 코드에서는 같은 오류로 실패하고, 수정 후 통과함을 확인
+- **결과**:
+  - 테스트 56개 통과
+  - 브라우저에서 직접 초안 모드로 줄을 연속 추가해도 오류 없음, 빈 줄은 '- · -'로 표시
+  - 커밋 안 함
+
+### 46. 버전 구조 변경, 나누기 제거, 행 번호, AI 연동 수정
+- **요청**:
+  - '나누기' 버튼 제거
+  - '노래 제목' 아래에 모든 행을 두고, 행별 버전 저장·되돌리기와 '전체저장' 때 노래 버전 채번
+  - 노래 버전 기록은 행별로 처음 → 마지막 값만 표시
+  - 행 번호를 표시해 코치에게 'n행'으로 요청할 수 있게 함
+  - 뮤비 도구 추천만 더미이고 나머지는 AI 연동
+- **원인 조사(AI 연동)**:
+  - 코드는 Bedrock을 부르고 있었지만 시스템 Python에 `langchain-aws`와 `python-dotenv`가 없었음
+  - 앱이 `.env`의 AWS 키를 읽지 않았음
+  - Claude가 JSON을 ```json 코드 블록으로 감싸 답해 코치 제안이 '형식 오류'로 거부됨(실호출로 확인)
+- **수행**:
+  - `versions.py`: `VersionStore`를 `SongStore`로 교체
+    - 테이블: `songs`, `song_lines`, `line_versions`, `song_versions`
+    - 행 추가·저장·삭제·다음 행과 합치기·초안 교체·행 되돌리기, 전체저장(`commit_song`), 바뀐 행 계산(`diff_lines`)
+    - 모든 동작은 한 트랜잭션
+  - `suggestions.py`: 코드 블록을 벗기는 `load_llm_json`, 행 번호 프롬프트, 행 단위 수락
+  - `supervisor.py`·`quality.py`: 같은 JSON 처리 사용
+  - `provenance.py`: `split_line` 삭제
+  - `export.py`: 노래 제목, 행 번호, 노래 버전별 바뀐 행 내보내기
+  - `app.py`:
+    - 노래 제목 선택·생성, 행 번호, 행별 저장·삭제·합치기
+    - 전체저장(저장 안 한 행도 함께 저장), 전체저장 전 바뀐 행, 노래 버전 기록, 행 기록·되돌리기
+    - `.env` 로드, 나누기 제거
+  - 패키지 설치: `langchain-aws`, `python-dotenv`, `chromadb`, `langchain-chroma`(requirements.txt에 있던 것)
+  - 테스트를 새 구조에 맞게 수정·추가
+  - `service.md` 결정 사항 4건 추가
+- **결과**:
+  - 테스트 63개 통과
+  - 실제 Bedrock 코치가 '3행' 요청을 L3로 정확히 제안함
+  - 브라우저 확인: 노래 생성 → 1·2행 입력 → 전체저장 v1(추가 2건 기록) → 코치 '2행을 더 따뜻하게'(실제 AI) → 수락 → 입력칸 반영과 '2행: 오늘도 감사해 → 오늘도 감사드려요' 표시
+  - 커밋 안 함
+
+### 47. AI 초안·코치에 곡 정보 반영, 행별 코치 대화창
+- **요청**:
+  - Deploy 버튼과 '내보내기 만들기'·'JSON 다운로드'의 차이 질문
+  - AI 초안에 노래 제목·가사 장르·멜로디 장르 반영
+  - 코치 대화창을 행마다 간결하게 두고, 답변 때 곡 정보와 전체 가사를 고려
+- **수행**:
+  - `supervisor.py`:
+    - `run_request(context=...)`와 State `context` 추가
+    - 초안·줄 제안 프롬프트에 곡 정보를 넣음(초안은 멜로디 장르에 맞춘 운율·길이)
+    - 초안 결과에서 Markdown 제목(#)과 코드 블록 줄을 제거
+  - `app.py`:
+    - `song_context()`(제목 + 고른 장르)
+    - 전체 코치 구역을 없애고 행마다 코치 팝오버 + 행 아래 제안·수락/거절을 둠
+    - 행 버튼을 아이콘(저장·삭제·합치기·코치)으로 바꿔 좁은 화면에서 잘리지 않게 함
+    - 섹션 번호 재정렬
+  - 테스트 추가:
+    - 코치 프롬프트에 곡 정보·전체 가사가 들어가는지 확인
+    - 화면에서 행별 코치 → 수락 시 그 행만 바뀌는지 확인(가짜 모델)
+- **결과**:
+  - 테스트 65개 통과
+  - 브라우저에서 3행 코치에 '더 서정적으로' 요청 → 실제 AI 제안 '창가에 머문 새벽 첫 빛살' 표시 확인
+  - 커밋 안 함
+
+### 48. 내려받기 파일 이름·생성일시, 가사·태그·영상스크립트 .md 추가
+- **요청**:
+  - JSON 파일 이름을 '노래제목_버전.json'으로, 내용에 생성일시(시분초)를 넣기
+  - Suno 가사·스타일 태그·뮤비 장면을 '노래제목_버전_가사,태그,영상스크립트.md'로 내려받기
+  - AI 초안 줄의 처음 표시가 'AI 제안 100%'가 맞는지 질문
+- **수행**:
+  - `export.py`:
+    - `song_version`(마지막 전체저장 번호, 없으면 0), `created_at`(현지 시각 `YYYY-MM-DD HH:MM:SS`)
+    - `export_filename()`(Windows 금지 문자는 `_`로 바꿈), `to_suno_markdown()`
+  - `app.py`:
+    - 다운로드 버튼 2개
+    - 전체저장 이후 바뀐 행이 있으면 경고
+  - 테스트 1개 추가
+- **결과**:
+  - 테스트 66개 통과
+  - 표시 문구 질문은 답변만 함: 현재 '0% · AI 제안 · 사용자 수정 0%'는 Seed 문구 규칙대로이며, 'AI 제안 100%'로 바꿀지는 사용자 결정 대기
+  - 브라우저에서 실제 내보내기는 누르지 않음
+  - 커밋 안 함
+
+### 49. 품질 점수 실패 원인 수정, 내보내기 버튼 정리, AI 초안 줄 표시 변경
+- **요청**:
+  - '가사 품질 점수(참고용): 채점 실패 또는 없음'의 의미 질문
+  - 버튼 이름 '내보내기'와 '모든정보 json 다운로드', .md 버튼과 json 버튼 위치 맞바꾸기
+  - AI 초안 줄 표시를 'AI 제안 100%, 사용자 수정 0%'로 시작
+- **원인**:
+  - 실제 Bedrock 채점 응답이 JSON 코드 블록 뒤에 '평가 근거' 설명을 덧붙이는 경우가 있음
+  - `load_llm_json`이 응답 전체가 코드 블록일 때만 읽어서, 이런 응답은 채점 실패(None)로 처리됨
+- **수행**:
+  - `suggestions.load_llm_json`이 응답 안의 첫 코드 블록을 찾아 읽게 함(코치·뮤비 장면·채점에 공통 적용)
+  - `app.py` 버튼 이름·순서 변경
+  - `provenance.provenance_label`의 코치 시작 줄 문구를 `AI 제안 {100-r}%, 사용자 수정 {r}%`로 변경
+  - 관련 테스트 수정, 테스트 1개 추가
+  - `service.md` 결정 1건 추가
+- **결과**:
+  - 테스트 67개 통과
+  - 앱 재시작
+  - 커밋 안 함
+
+### 50. 내려받기 파일 이름에 시각 추가, 새 노래 화면 초기화
+- **요청**:
+  - 파일 이름을 '..._버전_yyyymmddhhmmss.md(json)'으로 변경
+  - 새 노래를 만들어도 이전 내용이 남는 문제 수정
+- **원인**: '새 노래 만들기'가 현재 노래 제목을 미리 바꿔 둔 채 다시 그려서, '노래가 바뀌면 초기화' 조건이 걸리지 않았음. 노래 선택 위젯에 키가 없어 선택값도 불안정했음
+- **수행**:
+  - `export.export_filename(data, suffix)`: 내보낸 시각(created_at)으로 `_yyyymmddhhmmss`를 붙임
+  - `app.py`:
+    - 노래 선택 위젯에 키(`song_pick`)를 줌
+    - 새로 만든 노래를 자동 선택하고 제목 입력칸을 비움
+    - 노래가 바뀌면 `reset_song_state()`로 장르·추천·주제·코치 제안·행별 요청·내보내기·품질 점수·도구 추천을 지움
+  - 테스트 수정·추가
+- **결과**:
+  - 테스트 68개 통과
+  - 앱 재시작
+  - 커밋 안 함
+
+### 51. 품질 점수 근거와 채점 기준 표시
+- **요청**: 품질 점수의 채점 근거를 화면에 보여 주고, AI 판단 기준은 물음표 아이콘에 마우스를 올리면 보이게
+- **수행**:
+  - `quality.py`:
+    - 채점 기준 상수 `QUALITY_CRITERIA` 추가(운율: 리듬·호흡·각운·연 구조·후렴 반복, 주제 일치: 입력 주제 또는 가사에서 읽히는 주제와의 일관성)
+    - 이 기준을 프롬프트에 넣고, 응답 JSON에 `reason`(2~3문장)을 받음. 근거가 빠져도 점수는 사용
+  - `app.py`: 점수 문구에 `help=QUALITY_CRITERIA`(물음표 도움말), 아래에 '채점 근거' 표시
+  - 테스트 수정·추가
+- **결과**:
+  - 테스트 69개 통과
+  - 실제 Bedrock 호출로 점수와 한국어 근거 2문장 수신 확인
+  - 앱 재시작
+  - 커밋 안 함
+
+### 52. 장면 이미지(SVG) 생성, Deploy 버튼 숨김
+- **요청**:
+  - Deploy 버튼에 마우스 오버 설명을 붙이면 이해가 될지 질문
+  - '내보내기' 때 노래 제목이 들어간 장면 이미지 1장 생성
+- **조사**: us-east-1의 Bedrock 이미지 출력 모델 목록을 조회함. 글→이미지 생성 모델은 없고 Stability 편집·업스케일 모델만 있음
+- **사용자 결정**:
+  - Claude가 SVG로 그리는 방식(고정 스택 유지)
+  - Deploy 버튼 숨김
+- **수행**:
+  - `supervisor.py`:
+    - `cover` 요청 → 뮤비 기획 담당이 SVG를 생성
+    - `clean_svg()`로 SVG 하나만 꺼냄. 스크립트·이벤트 속성·외부 링크가 있으면 버리고, 제목이 빠지면 덧붙임
+  - `app.py`:
+    - 내보내기 성공 후 장면 이미지를 그려 `st.image`로 표시. 실패해도 내보내기 결과는 유지
+    - 노래가 바뀌면 이미지도 초기화
+  - `.streamlit/config.toml` 추가(`toolbarMode = "viewer"`)
+  - 테스트 추가
+  - 셸 heredoc에서 정규식 `\b`가 백스페이스 문자로 바뀌는 문제가 있어, 수정 스크립트를 파일로 만들어 실행함
+- **결과**:
+  - 테스트 71개 통과
+  - 실제 Bedrock으로 '어둔 밤 강가에서 part 5' 장면 SVG(5,684자, 제목 포함) 생성 확인
+  - 앱 재시작
+  - 화면 안의 이미지 표시는 브라우저에서 직접 확인하지 않음
+  - 커밋 안 함
+
+### 53. 곡 구조 선택 단계 추가
+- **요청**:
+  - 초안 앞에 '구조 선택' 추가: 프리셋 4개(표준 팝 기본, K-pop형, 짧은 곡, 발라드/서사형) + 직접 구성(구간 칩 추가·순서 변경)
+  - 물음표 아이콘에 설명 표시
+- **수행**:
+  - `structure.py` 신규:
+    - `PRESETS`, `SECTIONS`, `STRUCTURE_HELP`
+    - `to_tags`(Verse만 번호: [Verse 1]), `short`(V1–C–…), `move`
+  - `app.py`:
+    - '2. 곡 구조' 섹션: 제목 옆 물음표 도움말, 프리셋 선택, 직접 구성 칩(+Intro 등)과 ↑ ↓ × 목록
+    - AI 초안 요청에 구조 순서를 넣음
+    - 직접 초안 모드에 '선택한 구조대로 구간 태그 줄 넣기' 버튼 추가
+    - 편집기 태그 목록에 Pre-Chorus 추가
+    - 섹션 번호 재정렬(초안 3, 편집기 4, 내보내기 5, 도구 추천 6)
+    - 노래가 바뀌면 구조도 초기화
+  - `versions.py`: `add_lines`(여러 행을 한 트랜잭션으로 추가). `add_line`은 이를 사용
+  - `tests/test_structure.py` 신규, 화면 테스트 1개 추가
+- **결과**:
+  - 테스트 76개 통과
+  - 브라우저에서 직접 구성 칩과 순서 목록 표시 확인
+  - 실제 AI 초안이 구조를 지키는지는 확인 안 함
+  - 커밋 안 함
+
+### 54. 장르 가이드 준비 속도 개선(바뀐 문서만 임베딩)
+- **요청**:
+  - 장르 추천 첫 클릭이 느린 문제(2번 방법) 수정
+  - 장르가 13개나 11개로 바뀌면 어떻게 되는지 질문
+- **수행**:
+  - `genres.py`:
+    - 문서 ID를 장르 이름 기준(`genre-guide-<장르>`)으로 변경
+    - `sync_guide_docs()`가 Chroma 저장본과 코드의 문서를 비교해 새로 생기거나 바뀐 문서만 임베딩하고, 사라진 장르의 문서는 삭제
+  - `app.py`: `get_retriever`를 `st.cache_resource`로 바꿔 앱 전체에서 한 번만 만들고 모든 브라우저 세션이 공유
+  - `tests/test_guide_sync.py` 신규(가짜 임베딩으로 12개 → 재실행 0개 → 13개(추가 1, 수정 1) → 11개(삭제) 확인)
+- **결과**:
+  - 테스트 77개 통과
+  - 실제 `chroma_db`에서 측정
+    - 1회차: 이전 ID 12개 삭제와 새 ID 12개 임베딩, 16.7초(한 번만 일어나는 이전 작업)
+    - 2회차: 0.4초
+    - 검색: 1.0초
+  - 앱 재시작
+  - 커밋 안 함
+
+### 55. 수정 사항 커밋
+- **요청**: 지금까지 수정 커밋
+- **수행**:
+  - 비밀값 검사(해당 없음)
+  - 커밋에 넣은 것: MiniPjt 소스·문서·테스트, `.streamlit/config.toml`, `.claude/launch.json`
+  - 제외: `.archify/`, `.ouroboros/artifacts/`, 상위 폴더의 다른 미추적 파일. `chroma_db`와 `checkpoints.sqlite`는 gitignore 대상
+- **결과**: `main`에 커밋(push 안 함)

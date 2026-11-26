@@ -55,17 +55,43 @@ GUIDE_DOCS: list[GuideDoc] = [
 Retriever = Callable[[str, int], list[GuideDoc]]
 
 
-def build_chroma_retriever(embeddings=None, persist_directory: str = "./chroma_db") -> Retriever:
-    """Chroma(collection 'sds_policies')에 가이드 문서를 넣고 검색 함수를 돌려준다. 함수 안에서만 모델/DB를 만든다."""
+GUIDE_ID_PREFIX = "genre-guide-"
+
+
+def _meta(d: GuideDoc) -> dict:
+    return {"genre": d.genre, "fit": "|".join(d.fit), "contrast": "|".join(d.contrast)}
+
+
+def sync_guide_docs(db, docs: list[GuideDoc] = GUIDE_DOCS) -> dict:
+    """Chroma에 저장된 가이드 문서를 코드의 docs와 맞춘다. 바뀐 문서만 다시 임베딩한다.
+
+    - 문서 ID는 장르 이름으로 정한다('genre-guide-위로·힐링'). 장르가 늘거나 줄어도 ID가 밀리지 않는다.
+    - 새로 생겼거나 내용이 바뀐 문서만 임베딩해 넣는다(이미 같은 문서가 있으면 Titan을 부르지 않는다).
+    - 코드에서 사라진 장르의 문서는 Chroma에서 지운다. 'genre-guide-'로 시작하는 문서만 다룬다.
+    돌려주는 값: {"added": [...], "removed": [...]} (확인·테스트용)
+    """
+    have = db.get(include=["documents", "metadatas"])
+    saved = {i: (t, m) for i, t, m in zip(have["ids"], have["documents"], have["metadatas"])
+             if i.startswith(GUIDE_ID_PREFIX)}
+    want = {GUIDE_ID_PREFIX + d.genre: d for d in docs}
+    changed = [i for i, d in want.items() if saved.get(i) != (d.text, _meta(d))]
+    removed = [i for i in saved if i not in want]
+    if removed:
+        db.delete(ids=removed)
+    if changed:
+        db.add_texts([want[i].text for i in changed], metadatas=[_meta(want[i]) for i in changed], ids=changed)
+    return {"added": changed, "removed": removed}
+
+
+def build_chroma_retriever(embeddings=None, persist_directory: str = "./chroma_db",
+                           docs: list[GuideDoc] = GUIDE_DOCS) -> Retriever:
+    """Chroma(collection 'sds_policies')의 가이드 문서를 코드와 맞추고 검색 함수를 돌려준다. 함수 안에서만 모델/DB를 만든다."""
     from langchain_chroma import Chroma
     if embeddings is None:
         from langchain_aws import BedrockEmbeddings
         embeddings = BedrockEmbeddings(model_id="amazon.titan-embed-text-v2:0", region_name="us-east-1")
     db = Chroma(collection_name="sds_policies", embedding_function=embeddings, persist_directory=persist_directory)
-    db.add_texts([d.text for d in GUIDE_DOCS],
-                 metadatas=[{"genre": d.genre, "fit": "|".join(d.fit), "contrast": "|".join(d.contrast)}
-                            for d in GUIDE_DOCS],
-                 ids=[f"genre-guide-{i}" for i in range(len(GUIDE_DOCS))])
+    sync_guide_docs(db, docs)
 
     def retrieve(query: str, k: int = 1) -> list[GuideDoc]:
         return [GuideDoc(r.metadata["genre"], r.page_content,

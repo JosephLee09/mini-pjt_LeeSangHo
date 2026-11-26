@@ -88,13 +88,6 @@ def merge_lines(a: Line, b: Line) -> Line:
     return Line(a.id, a.cells + b.cells, False, a.origin, a.got_coach or b.got_coach)
 
 
-def split_line(line: Line, pos: int, new_id: str) -> tuple[Line, Line]:
-    """pos 위치(문자 인덱스)에서 나눈다. 글자별 출처를 그대로 옮기고 뒷줄에 새 ID를 준다."""
-    head = Line(line.id, line.cells[:pos], line.is_tag, line.origin, line.got_coach)
-    tail = Line(new_id, line.cells[pos:], line.is_tag, line.origin, line.got_coach)
-    return head, tail
-
-
 def user_chars(line: Line) -> tuple[int, int]:
     """(사용자 글자 수, 전체 글자 수)."""
     cs = [w for c, w in line.cells if is_countable(c)]
@@ -125,7 +118,7 @@ def provenance_label(line: Line, mode: str) -> str:
     if r is None:
         return "-"
     if line.origin == COACH:
-        return f"AI 제안 · 사용자 수정 {r}%"
+        return f"AI 제안 {100 - r}%, 사용자 수정 {r}%"  # 2026-11-26 사용자 결정: AI 비율을 앞에 표시
     if mode == "ai":
         return "사용자 작성 100%" if r == 100 else f"사용자 작성 · AI 수정 {100 - r}%"
     return f"사용자 작성 · AI 수정 {100 - r}%" if line.got_coach else "사용자 작성"
