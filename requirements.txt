@@ -1,0 +1,28 @@
+# 작사 코치 (MiniPjt) 실행·평가 의존성. 2026-11-27 Python 3.14에서 동작 확인한 버전 기준(이상).
+# 고정 스택: Bedrock Claude Sonnet 4.5 + Titan Embed v2 (us-east-1), Chroma, SqliteSaver 파일 checkpoints.sqlite
+
+# 화면
+streamlit>=1.67
+
+# LLM·에이전트·RAG
+langchain-core>=1.8
+langchain-aws>=1.10
+langgraph>=1.2
+langchain-chroma>=1.2
+chromadb>=1.5
+rank-bm25>=0.2
+boto3>=1.44
+python-dotenv>=1.2
+pydantic>=2.14
+
+# API (POST /query)
+fastapi>=0.165
+uvicorn>=0.54
+
+# 관측·평가
+langsmith>=0.16
+ragas>=0.4.4
+
+# 테스트
+pytest>=9.2
+httpx>=0.28

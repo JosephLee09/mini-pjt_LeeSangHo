@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 AppTest = pytest.importorskip("streamlit.testing.v1").AppTest
-APP = str(Path(__file__).resolve().parent.parent / "app.py")
+APP = str(Path(__file__).resolve().parent.parent / "src" / "app.py")
 NEW_SONG = "새 노래 만들기(1,2,3번 확정 후에 눌러주세요)"
 
 

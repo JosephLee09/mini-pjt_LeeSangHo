@@ -1,0 +1,9 @@
+# 이미지에 넣지 않는 것: 비밀값, 로컬 데이터(사용자 가사·벡터DB), 캐시, 도구 폴더
+.env
+checkpoints.sqlite
+chroma_db/
+**/__pycache__/
+.pytest_cache/
+.archify/
+.ouroboros/
+.claude/

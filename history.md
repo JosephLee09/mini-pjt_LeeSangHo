@@ -558,3 +558,40 @@
 - **요청**: 지금까지 수정 커밋
 - **수행**: 비밀값 검사(해당 없음) 후 MiniPjt 소스·문서·테스트만 커밋(`.archify/`, `.ouroboros/artifacts/` 제외)
 - **결과**: `main`에 커밋(push 안 함)
+
+### 60. 강의 산출물 규약 반영: src/ 재배치, /query 에이전트, 1·2차 평가 리포트 (2026-11-27)
+- **요청**: 강의 페이지(Day 8,9,10 mini PJT)의 round1_report.md·round2_report.md 작성과 '3. 산출물 규약' 전체 진행. 추천안(재배치, 작사 코치 Q&A, ragas 패키지) 승인
+- **수행**:
+  - 구조:
+    - 파이썬 모듈을 `git mv`로 `src/`에 옮김(테스트·launch.json·mechanical.toml 경로 수정)
+    - `service.md` → `SERVICE.md`(§3-3 템플릿 5개 절 + 기존 기획 부록), `agents.md`·메모리의 파일 이름 갱신
+  - 데이터:
+    - `data/genre_guides.json`(장르 목록·가이드를 코드에서 분리)
+    - `data/guides/*.md` 5개(Suno 태그, 곡 구조, 작사 기초, 저작권·출처, 뮤비 제작, 18개 절, 교육용 더미 데이터 표기)
+  - 에이전트:
+    - `src/retriever.py`(절 단위 조각, 바뀐 조각만 임베딩, 2차에 벡터+BM25 RRF 하이브리드)
+    - `src/tools.py`(도구 4개, contexts 수집)
+    - `src/agent.py`(PII 마스킹 → 규칙/LCEL 가드 → ReAct 도구 루프 → 출력 점검, trace)
+    - `src/api.py`(FastAPI POST /query, 표준 응답 규약, 빈 질문 422)
+    - Chroma 장르 문서에 kind 메타데이터를 넣어 앱 장르 검색과 가이드 문서를 구분
+  - 평가:
+    - `evaluation/test_queries.csv` 20문항(7개 열, 비율 40/20/25/15)
+    - `evaluation/references.json`(RAGAS 기준 답)
+    - `evaluation/run_eval.py`(도구 호출 확인 + LLM-as-Judge + ragas 4지표, 라운드 비교·이전 답 재채점)
+  - 실행·재현: `requirements.txt`, `run.sh`, `Dockerfile`, `.dockerignore`, `README.md`(§3-5 템플릿)
+  - 패키지 설치: fastapi, ragas 0.4.4, rank-bm25
+  - 버그 수정: 조사가 붙은 전화번호('010-1234-5678로') 마스킹 누락(`\b` → 숫자 경계), trace에 마스킹 전 모델 출력이 남던 문제
+- **결과**:
+  - 1차(v0.1 벡터 검색): 16/20, RAGAS recall 0.92 · precision 0.81 · faithfulness 0.63 · relevancy 0.54 → `evaluation/round1_report.md`(실패 원인 분석 포함)
+  - 2차(v0.2 프롬프트 규칙·하이브리드 검색·구조 근거·채점기 보강): 17/20, recall 0.96 · precision 0.73 · faithfulness 0.77 · relevancy 0.53 → `evaluation/round2_report.md`
+    - 1차 답 재채점 기준으로는 17 → 17(+0)
+    - 5·15번 해결, 13·16번 회귀
+    - faithfulness는 목표 0.80에 0.03 미달
+  - 실제 API 서버로 /query 응답 형식 확인
+  - 테스트 93개 통과
+  - 커밋·push 안 함
+
+### 61. 산출물 규약 작업 커밋 (2026-11-27)
+- **요청**: 작업 트리 변경 사항 커밋
+- **수행**: 비밀값 검사 후 MiniPjt 변경분 커밋(`.archify/`, `.ouroboros/artifacts/` 제외)
+- **결과**: `main`에 커밋(push 안 함)
