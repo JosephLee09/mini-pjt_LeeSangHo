@@ -5,10 +5,10 @@ import sys
 
 import pytest
 
-import search
-import supervisor
-from genres import GUIDE_DOCS
-from provenance import USER, new_line
+from shared import llm as shared_llm
+from workflows import studio as supervisor
+from genres.catalog import GUIDE_DOCS
+from lyrics.provenance import USER, new_line
 
 
 class Fake:
@@ -21,7 +21,7 @@ class Fake:
 def test_import_does_not_build_model(monkeypatch):
     def boom():
         raise AssertionError("임포트 시 모델 생성 금지")
-    monkeypatch.setattr(search, "_default_llm", boom)
+    monkeypatch.setattr(shared_llm, "default_llm", boom)
     importlib.reload(supervisor)  # 재임포트해도 모델을 만들지 않는다
 
 
@@ -29,7 +29,7 @@ def test_import_does_not_build_model(monkeypatch):
                                      supervisor.make_suno_agent, supervisor.make_mv_agent])
 def test_factories_accept_llm_none_and_inject(factory, monkeypatch):
     made = []
-    monkeypatch.setattr(supervisor, "_default_llm", lambda: made.append(1) or Fake())
+    monkeypatch.setattr(shared_llm, "default_llm", lambda: made.append(1) or Fake())
     factory(llm=None)          # llm=None이면 함수 안에서 모델을 만든다
     assert made == [1]
     made.clear()

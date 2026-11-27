@@ -1,8 +1,8 @@
-"""작사 코치 Streamlit 단일 앱 (교육용 MiniPjt).
+"""진입점: 작사 코치 Streamlit 단일 앱 (교육용 MiniPjt).
 
-화면만 담당한다. 출처 계산(provenance)·버전 저장(versions)·제안 처리(suggestions)·장르(genres)·
-내보내기(export)·Supervisor(supervisor)는 모두 분리된 모듈을 호출한다.
-실제 모델은 함수 안에서만 만들며 모듈 최상단에서는 만들지 않는다. 실행: streamlit run app.py
+화면만 담당한다. 가사 편집(lyrics)·장르(genres)·코치 제안(coach)·내보내기(export)·뮤비(mv)·
+작사 스튜디오 Supervisor(workflows.studio)는 모두 도메인 폴더의 모듈을 호출한다.
+실제 모델은 함수 안에서만 만들며 모듈 최상단에서는 만들지 않는다. 실행: streamlit run src/app.py
 
 화면 흐름 (2026-11-26 사용자 결정)
 - 맨 위에서 '노래 제목'을 고르거나 새로 만든다. 모든 행은 그 제목 아래에 있다.
@@ -16,24 +16,25 @@ from __future__ import annotations
 
 import streamlit as st
 
-import genres
-import suggestions as sg
-from export import build_export, export_filename, to_json, to_markdown, to_suno_markdown
-from provenance import COACH, USER, provenance_label, ratio_text
-from quality import QUALITY_CRITERIA, score_quality
-import structure as sc
-from search import DUMMY_LABEL
-from supervisor import COACH as COACH_AGENT, MV, SUNO, run_request
-from versions import LyricError, SongStore, check_export, describe_change, local_time
+from coach import suggestions as sg
+from export.builder import build_export, export_filename, to_json, to_markdown, to_suno_markdown
+from export.quality import QUALITY_CRITERIA, score_quality
+from genres import catalog as genres
+from genres.retriever import build_chroma_retriever
+from lyrics import structure as sc
+from lyrics.provenance import COACH, USER, provenance_label, ratio_text
+from lyrics.versions import LyricError, SongStore, check_export, describe_change, local_time
+from mv.search import DUMMY_LABEL
+from shared import llm as shared_llm
+from workflows.studio import COACH as COACH_AGENT, MV, SUNO, run_request
 
 OWN = "직접 입력"  # 장르 선택 목록의 직접 입력 항목
 ACTOR_KO = {USER: "사용자", COACH: "코치"}
 
 
 def get_llm():
-    """실제 Bedrock 모델을 호출 시점에만 만든다. 테스트·채점은 이 함수를 가짜로 바꿔 끼운다."""
-    from search import _default_llm
-    return _default_llm()
+    """실제 Bedrock 모델을 호출 시점에만 만든다. 테스트는 shared.llm.default_llm을 가짜로 바꿔 끼운다."""
+    return shared_llm.default_llm()
 
 
 @st.cache_resource(show_spinner="장르 가이드를 준비하는 중…")
@@ -41,20 +42,11 @@ def get_retriever():
     """Chroma 장르 가이드 검색 함수. 앱 전체에서 한 번만 만들어 모든 브라우저 세션이 함께 쓴다.
 
     새로고침·새 탭에도 다시 만들지 않는다. 앱을 다시 띄우면 다시 만들지만,
-    chroma_db에 같은 문서가 있으면 임베딩을 건너뛰므로 빠르다(genres.sync_guide_docs).
+    chroma_db에 같은 문서가 있으면 임베딩을 건너뛰므로 빠르다(genres.retriever.sync_guide_docs).
     만들다 실패하면 캐시하지 않으므로 다음 클릭에 다시 시도한다.
     """
-    load_env()  # 캐시된 함수가 처음 불릴 때도 AWS 키가 있도록
-    return genres.build_chroma_retriever()
-
-
-def load_env():
-    """AWS 키를 .env에서 읽는다(현재 폴더부터 위로 찾음). 키는 코드·저장소에 두지 않는다."""
-    try:
-        from dotenv import find_dotenv, load_dotenv
-    except ImportError:  # python-dotenv가 없으면 OS 환경 변수만 쓴다
-        return
-    load_dotenv(find_dotenv(usecwd=True))
+    shared_llm.load_env()  # 캐시된 함수가 처음 불릴 때도 AWS 키가 있도록
+    return build_chroma_retriever()
 
 
 # ── 행 입력 위젯 값 관리 ──────────────────────────────────────
@@ -487,7 +479,7 @@ def tool_section():
 def main():
     st.set_page_config(page_title="작사 코치", layout="wide")
     st.title("작사 코치")
-    load_env()
+    shared_llm.load_env()
     if "store" not in st.session_state:
         st.session_state.store = SongStore("checkpoints.sqlite")
     store = st.session_state.store

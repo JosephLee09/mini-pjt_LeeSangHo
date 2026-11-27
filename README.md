@@ -28,7 +28,7 @@ AI와 함께 가사를 쓰면 어디까지가 내 작사인지 증명할 근거�
                 POST /query {"question"}                     Streamlit 화면 (src/app.py)
                         │                                   노래 제목 → 행 편집·버전 → 코치 → 내보내기
                         ▼                                            │
- ① mask_pii ── 전화·주민번호·이메일 가림                    LangGraph Supervisor (src/supervisor.py)
+ ① mask_pii ── 전화·주민번호·이메일 가림                    LangGraph Supervisor (src/workflows/studio.py)
  ② guard ───── 규칙 → (애매하면) LCEL 구조화 판정 ──거절──▶ 정해진 거절 답      ├ 작사 코치
  ③ ReAct 루프 ─ Claude Sonnet 4.5 + bind_tools                                 ├ Suno 태그 담당
      ├ retrieve_guides ─┐                                                       └ 뮤비 기획 담당
@@ -94,11 +94,14 @@ Docker(선택): `docker build -t lyric-coach .` → `docker run --rm -p 8000:800
   - 가사 한 줄 다듬기 같은 창작 답은 RAGAS(faithfulness·precision)로 재기 어렵습니다. 별도 품질 지표가 필요합니다.
 
 ## 핵심 코드 위치
-- `src/agent.py:120` — 메인 에이전트(마스킹 → 가드 → ReAct 도구 루프 → 출력 점검, trace 기록)
-- `src/agent.py:98` — 가드(규칙 + LCEL 구조화 판정), `src/agent.py:54` — 개인정보 마스킹
-- `src/tools.py:25` — 도메인 도구 4개(`retrieve_guides`, `recommend_melody`, `get_song_structure`, `search_mv_tools`)
-- `src/retriever.py:76` — RAG 파이프라인(문서 동기화, 하이브리드 검색), `src/retriever.py:66` — BM25 + RRF
-- `src/api.py:50` — `POST /query` (표준 API 규약)
-- `src/supervisor.py:156` — 화면 앱의 LangGraph Supervisor 멀티 에이전트
-- `src/versions.py:120` — 노래 제목·행 버전·노래 버전 저장소
+- `src/qa/agent.py:27` — 메인 에이전트(마스킹 → 가드 → ReAct 도구 루프 → 출력 점검, trace 기록)
+- `src/qa/guard.py:35` — 가드(규칙 + LCEL 구조화 판정), `src/qa/guard.py:17` — 개인정보 마스킹
+- `src/qa/prompts.py` — 시스템 프롬프트·가드 프롬프트·거절 문구, `src/qa/schemas.py` — 가드 판정·API 스키마
+- `src/qa/tools.py:26` — 도메인 도구 4개(`retrieve_guides`, `recommend_melody`, `get_song_structure`, `search_mv_tools`)
+- `src/qa/knowledge.py:77` — RAG 파이프라인(문서 동기화, 하이브리드 검색), `src/qa/knowledge.py:67` — BM25 + RRF
+- `src/api.py:30` — `POST /query` (표준 API 규약)
+- `src/workflows/studio.py:108` — 화면 앱의 LangGraph Supervisor 멀티 에이전트(노드는 coach·suno·mv 도메인 함수 호출)
+- `src/lyrics/versions.py:120` — 노래 제목·행 버전·노래 버전 저장소
+- `src/shared/llm.py` — LLM·임베딩 클라이언트(고정 스택) 한 곳 관리
+- 폴더별 역할과 파일 배치 규칙: [agents.md](agents.md) '소스 폴더 구조 규칙'
 - `evaluation/run_eval.py` — 자체 평가(인-아웃 판정 `judge`, RAGAS `run_ragas`)

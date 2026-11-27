@@ -3,13 +3,13 @@ import json
 
 import pytest
 
-from genres import GUIDE_DOCS
-from provenance import COACH, USER
-from quality import score_quality
-from suggestions import accept, propose
-from supervisor import MV, SUNO, run_request
-from versions import SongStore
-from export import build_export, to_json, to_markdown
+from genres.catalog import GUIDE_DOCS
+from lyrics.provenance import COACH, USER
+from export.quality import score_quality
+from coach.suggestions import accept, propose
+from workflows.studio import MV, SUNO, run_request
+from lyrics.versions import SongStore
+from export.builder import build_export, to_json, to_markdown
 
 
 class FakeLLM:
@@ -70,8 +70,8 @@ def test_quality_failure_does_not_change_result(tmp_path, bad):
 
 def test_quality_reason_optional_and_criteria_in_prompt():
     """근거가 빠진 응답도 점수는 쓰고, 화면에 보이는 채점 기준이 프롬프트에도 그대로 들어간다."""
-    from provenance import new_line
-    from quality import QUALITY_CRITERIA
+    from lyrics.provenance import new_line
+    from export.quality import QUALITY_CRITERIA
 
     class Spy:
         def invoke(self, p):

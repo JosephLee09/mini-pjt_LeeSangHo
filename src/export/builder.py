@@ -15,8 +15,8 @@ import json
 import re
 from datetime import datetime
 
-from provenance import Line, provenance_label, ratio_text, song_label, song_ratio
-from versions import LyricError, check_export, describe_change, local_time
+from lyrics.provenance import Line, provenance_label, ratio_text, song_label, song_ratio
+from lyrics.versions import LyricError, check_export, describe_change, local_time
 
 
 def suno_lyrics(lines: list[Line]) -> str:

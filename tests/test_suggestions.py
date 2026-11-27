@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from provenance import COACH, USER, new_line
-from suggestions import INVALID, REJECTED, Suggestion, accept, parse_suggestions, propose, reject
-from versions import SongStore
+from lyrics.provenance import COACH, USER, new_line
+from coach.suggestions import INVALID, REJECTED, Suggestion, accept, parse_suggestions, propose, reject
+from lyrics.versions import SongStore
 
 
 class FakeLLM:
@@ -77,7 +77,7 @@ def test_stale_suggestion_invalid_and_reject(store):
 
 def test_json_block_followed_by_explanation():
     """실제 Bedrock 응답처럼 코드 블록 뒤에 설명이 붙어도 첫 블록의 JSON을 읽는다."""
-    from suggestions import load_llm_json
+    from shared.llm_json import load_llm_json
     raw = '```json\n{"rhyme": 72, "theme": 95}\n```\n\n**평가 근거:** 운율이 자연스럽다'
     assert load_llm_json(raw) == {"rhyme": 72, "theme": 95}
     assert load_llm_json('[{"a": 1}]') == [{"a": 1}]

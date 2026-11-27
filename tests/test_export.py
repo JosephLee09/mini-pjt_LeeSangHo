@@ -3,9 +3,9 @@ import json
 
 import pytest
 
-from export import build_export, to_json, to_markdown
-from provenance import COACH, USER, new_line
-from versions import LyricError, SongStore
+from export.builder import build_export, to_json, to_markdown
+from lyrics.provenance import COACH, USER, new_line
+from lyrics.versions import LyricError, SongStore
 
 SCENES = [{"scene": "새벽 골목을 걷는 주인공", "prompt": "dawn alley, slow dolly shot"}]
 
@@ -48,7 +48,7 @@ def test_too_long_rejected():
 def test_version_timestamp_filenames_and_suno_md(tmp_path):
     """파일 이름은 '노래제목_v버전', 생성일시는 시분초까지, .md는 Suno 가사·태그·뮤비 장면만 담는다."""
     import re
-    from export import export_filename, to_suno_markdown
+    from export.builder import export_filename, to_suno_markdown
     lines, hist = _setup(tmp_path)
     data = build_export("새벽 골목", lines, "ai", "ballad, warm piano", SCENES, hist)
     assert data["song_version"] == 1

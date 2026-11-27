@@ -3,9 +3,9 @@ import json
 
 import pytest
 
-from genres import GUIDE_DOCS
-from provenance import USER, new_line
-from supervisor import COACH, MV, SUNO, run_request
+from genres.catalog import GUIDE_DOCS
+from lyrics.provenance import USER, new_line
+from workflows.studio import COACH, MV, SUNO, run_request
 
 LINES = [new_line("L1", "주님 품에 안겨", USER), new_line("L2", "[Verse]", USER)]
 
@@ -40,7 +40,7 @@ def test_single_delegation(kind, agent):
 
 def test_cover_svg_has_title_and_unsafe_svg_dropped():
     """장면 이미지: 응답 앞뒤 설명은 버리고 SVG만, 제목이 없으면 덧붙이고, 스크립트·외부 링크가 있으면 버린다."""
-    from supervisor import clean_svg
+    from mv.planning import clean_svg
 
     class Cover(FakeLLM):
         def invoke(self, p):

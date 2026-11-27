@@ -1,9 +1,9 @@
 """노래 제목 · 행 버전 · 노래 버전(전체저장) 저장소 테스트. LLM을 쓰지 않는다."""
 import pytest
 
-from provenance import COACH, USER, user_ratio
-from versions import LyricError, SongStore, check_export, describe_change, diff_lines
-from provenance import new_line
+from lyrics.provenance import COACH, USER, user_ratio
+from lyrics.versions import LyricError, SongStore, check_export, describe_change, diff_lines
+from lyrics.provenance import new_line
 
 
 @pytest.fixture
@@ -168,7 +168,7 @@ def test_move_multiple_selected_lines(store, song):
 def test_local_time_shows_local_clock():
     """예전 UTC 기록도 현지 시각으로 바꿔 보여 준다(이 PC는 한국 시간)."""
     from datetime import datetime, timezone
-    from versions import _now, local_time
+    from lyrics.versions import _now, local_time
     utc = datetime(2026, 11, 27, 1, 30, tzinfo=timezone.utc)
     expect = utc.astimezone().strftime("%Y-%m-%d %H:%M")  # 한국 PC면 '2026-11-27 10:30'
     assert local_time(utc.isoformat()) == expect  # 예전 UTC 기록

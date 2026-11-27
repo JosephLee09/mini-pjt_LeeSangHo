@@ -1,4 +1,4 @@
-"""표준 API (산출물 규약 §3-2): POST /query
+"""진입점: 표준 API (산출물 규약 §3-2) POST /query → qa 도메인의 Q&A 에이전트.
 
 요청: {"question": "사용자 질의"}
 응답: {"answer": "근거 기반 응답", "contexts": [{"doc_id", "text"}], "trace": [{"step", "input", "output", ...}]}
@@ -9,42 +9,22 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Any
 
 from fastapi import FastAPI
-from pydantic import BaseModel, Field
 
-import agent
+from qa import agent
+from qa.schemas import Query, QueryResult
+from shared import llm as shared_llm
 
 app = FastAPI(title="작사 코치 Q&A", version="1.0")
-
-
-class Query(BaseModel):
-    # 신뢰 경계: 빈 질문과 지나치게 긴 질문은 막는다(422 응답)
-    question: str = Field(min_length=1, max_length=2000)
-
-
-class Context(BaseModel):
-    doc_id: str
-    text: str
-
-
-class QueryResult(BaseModel):
-    answer: str
-    contexts: list[Context]
-    trace: list[dict[str, Any]]
 
 
 @lru_cache(maxsize=1)
 def _deps():
     """(모델, 검색기). .env의 AWS 키를 읽고 한 번만 만든다."""
-    try:
-        from dotenv import find_dotenv, load_dotenv
-        load_dotenv(find_dotenv(usecwd=True))
-    except ImportError:
-        pass
-    from retriever import build_retriever
-    return agent._default_llm(), build_retriever()
+    shared_llm.load_env()
+    from qa.knowledge import build_retriever
+    return shared_llm.default_llm(), build_retriever()
 
 
 @app.post("/query", response_model=QueryResult)

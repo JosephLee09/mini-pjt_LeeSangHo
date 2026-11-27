@@ -59,7 +59,7 @@ def test_song_rows_and_commit(tmp_path, monkeypatch):
 def test_row_coach_uses_context_and_applies_to_that_row(tmp_path, monkeypatch):
     """행별 코치: 가짜 모델로 2행에 제안을 받고 수락하면 2행만 바뀐다. 실제 API는 부르지 않는다."""
     import json
-    import search
+    from shared import llm as shared_llm
 
     class Fake:
         prompts = []
@@ -67,7 +67,7 @@ def test_row_coach_uses_context_and_applies_to_that_row(tmp_path, monkeypatch):
         def invoke(self, p):
             Fake.prompts.append(p)
             return "```json\n" + json.dumps([{"line_id": "L2", "new_text": "오늘도 감사드려요"}]) + "\n```"
-    monkeypatch.setattr(search, "_default_llm", Fake)
+    monkeypatch.setattr(shared_llm, "default_llm", Fake)
     monkeypatch.chdir(tmp_path)
     at = AppTest.from_file(APP, default_timeout=30).run()
     at.text_input(key="new_title").set_value("새벽 기도").run()

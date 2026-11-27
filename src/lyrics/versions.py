@@ -21,7 +21,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from provenance import Line, edit_line, is_countable, merge_lines, new_line
+from lyrics.provenance import Line, edit_line, is_countable, merge_lines, new_line
 
 MAX_LINE_CHARS = 200
 MAX_LINES = 100

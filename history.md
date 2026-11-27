@@ -595,3 +595,32 @@
 - **요청**: 작업 트리 변경 사항 커밋
 - **수행**: 비밀값 검사 후 MiniPjt 변경분 커밋(`.archify/`, `.ouroboros/artifacts/` 제외)
 - **결과**: `main`에 커밋(push 안 함)
+
+### 62. API 서버 실행 설정 추가 (2026-11-27)
+- **요청**: API 서버도 실행
+- **수행**: `.claude/launch.json`에 `lyric-api`(uvicorn, 포트 8000) 추가 후 내장 브라우저로 실행
+- **결과**: http://localhost:8000/docs (Swagger) 표시 확인, 커밋 안 함
+
+### 63. src/ 도메인별 폴더 구조로 리팩터링 (2026-11-27)
+- **요청**: src/를 기술 역할이 아니라 도메인 단위 폴더로 즉시 재구성
+  - 도메인마다 실행 로직·프롬프트·스키마를 함께 두기
+  - 공통 LLM 설정·유틸은 shared/로 분리
+  - 규칙을 AGENTS.md(=agents.md)에 정의하고 완료 후 트리 보고
+- **수행**:
+  - `git mv`로 이동(이력 유지)
+  - 새 폴더: `shared/`(llm·llm_json·vectorstore·paths), `lyrics/`, `genres/`(catalog·retriever·schemas), `coach/`(agent·suggestions·prompts·schemas), `suno/`(tags·prompts), `mv/`(planning·search·prompts·schemas), `export/`(builder·quality·prompts), `qa/`(agent·guard·tools·knowledge·prompts·schemas), `workflows/studio.py`
+  - Supervisor 노드는 도메인 함수만 부르도록 바꾸고, 프롬프트 문자열은 각 도메인 prompts.py로 옮김(문구는 그대로)
+  - 모델 생성은 `shared.llm.default_llm()` 한 곳으로 모음
+  - 테스트의 import와 가짜 모델 바꿔 끼우기 지점을 `shared.llm.default_llm`으로 수정
+  - `evaluation/run_eval.py` import 갱신
+  - README 핵심 코드 위치·SERVICE.md 경로 갱신
+  - agents.md에 '소스 폴더 구조 규칙' 추가
+- **결과**:
+  - 테스트 93개 통과
+  - 앱·API 서버를 다시 띄우고 실제 /query 호출로 recommend_melody 경로 동작 확인
+  - 커밋 안 함
+
+### 64. 도메인 폴더 리팩터링 커밋 (2026-11-27)
+- **요청**: 작업 트리 변경 사항 커밋
+- **수행**: 비밀값 검사 후 MiniPjt 변경분 커밋(`.archify/`, `.ouroboros/artifacts/` 제외)
+- **결과**: `main`에 커밋(push 안 함)

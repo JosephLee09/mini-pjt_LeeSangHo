@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 EVAL = ROOT / "evaluation"
 sys.path.insert(0, str(ROOT / "src"))
 
-MODEL_ID = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+from shared.llm import MODEL_ID  # noqa: E402  (고정 스택 모델 ID는 shared.llm 한 곳에서 관리)
 RAGAS_KEYS = ["context_recall", "context_precision", "faithfulness", "answer_relevancy"]
 
 
@@ -72,7 +72,7 @@ JUDGE_PROMPT = """너는 작사 코치 Q&A 에이전트의 답변을 채점하�
 
 def judge(llm, case: dict, answer: str) -> Judgement:
     """2차부터 심사자에게 멜로디 장르 목록과 기준 답을 준다(1차에서 목록을 몰라 '목록에 없는 장르'로 오판한 사례)."""
-    import genres
+    from genres import catalog as genres
     refs = json.loads((EVAL / "references.json").read_text(encoding="utf-8"))
     traits, forbidden = split(case["expected_traits"]), split(case["forbidden"])
     j = llm.with_structured_output(Judgement).invoke(JUDGE_PROMPT.format(
@@ -87,7 +87,7 @@ def judge(llm, case: dict, answer: str) -> Judgement:
 
 # ── 실행 ─────────────────────────────────────────────────────
 def run_case(case: dict, llm, retrieve) -> dict:
-    import agent
+    from qa import agent
     t0 = time.perf_counter()
     out = agent.answer(case["input"], llm=llm, retrieve=retrieve)
     called = sorted({s["tool"] for s in out["trace"] if s["step"] == "tool"})
@@ -195,7 +195,7 @@ def write_report(n: int, label: str, rows: list[dict], summary: dict, ragas: dic
                  rejudged: list[dict] | None = None) -> Path:
     L = [f"# {n}차 자체 평가 리포트 (round{n})", "",
          f"- 실행: {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M')} · 파이프라인: **{label}**",
-         f"- 대상: `evaluation/test_queries.csv` {summary['total']}문항 · 에이전트: `src/agent.py` (Bedrock `{MODEL_ID}`)",
+         f"- 대상: `evaluation/test_queries.csv` {summary['total']}문항 · 에이전트: `src/qa/agent.py` (Bedrock `{MODEL_ID}`)",
          "- 통과 기준: expected_tools 모두 호출 + LLM-as-Judge가 expected_traits 모두 충족·forbidden 위반 없음",
          "- RAGAS: 공식 `ragas` 패키지, 채점 모델도 고정 스택(Sonnet 4.5 + Titan v2). 기준 답은 `evaluation/references.json`",
          "", "## 1. 요약", "",
@@ -257,13 +257,12 @@ def main():
     ap.add_argument("--rejudge", action="store_true", help="--compare 라운드의 답변을 지금 채점기로 다시 채점해 함께 비교")
     a = ap.parse_args()
 
-    from dotenv import find_dotenv, load_dotenv
-    load_dotenv(find_dotenv(usecwd=True))
-    from langchain_aws import BedrockEmbeddings, ChatBedrockConverse
-    import retriever
-    llm = ChatBedrockConverse(model=MODEL_ID, region_name="us-east-1", temperature=0)
-    emb = BedrockEmbeddings(model_id="amazon.titan-embed-text-v2:0", region_name="us-east-1")
-    retrieve = retriever.build_retriever(emb)
+    from qa.knowledge import build_retriever
+    from shared import llm as shared_llm
+    shared_llm.load_env()
+    llm = shared_llm.default_llm(temperature=0)  # 평가 재현성을 위해 온도 0
+    emb = shared_llm.default_embeddings()
+    retrieve = build_retriever(emb)
 
     cases = load_cases()
     if a.ids:

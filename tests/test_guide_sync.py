@@ -8,7 +8,9 @@ import pytest
 
 pytest.importorskip("langchain_chroma")
 
-from genres import GUIDE_DOCS, GuideDoc, build_chroma_retriever  # noqa: E402
+from genres.catalog import GUIDE_DOCS  # noqa: E402
+from genres.retriever import build_chroma_retriever  # noqa: E402
+from genres.schemas import GuideDoc  # noqa: E402
 
 
 class CountingEmbeddings:

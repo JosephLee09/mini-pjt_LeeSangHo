@@ -14,12 +14,13 @@ from __future__ import annotations
 
 from langchain_core.tools import tool
 
-import genres
-import structure as sc
-from retriever import Retrieve, genre_doc_id
-from search import DUMMY_LABEL, SearchProvider, dummy_search
+from genres.catalog import GUIDE_DOCS, LYRIC_GENRES
+from lyrics import structure as sc
+from mv.schemas import SearchProvider
+from mv.search import DUMMY_LABEL, dummy_search
+from qa.knowledge import Retrieve, genre_doc_id
 
-_GENRES = {d.genre: d for d in genres.GUIDE_DOCS}
+_GENRES = {d.genre: d for d in GUIDE_DOCS}
 
 
 def make_tools(retrieve: Retrieve, search: SearchProvider | None = None) -> tuple[list, list[dict]]:
@@ -45,7 +46,7 @@ def make_tools(retrieve: Retrieve, search: SearchProvider | None = None) -> tupl
         자기성찰, 사회·메시지, 축하·파티, CCM(찬양·감사), CCM(묵상·기도)"""
         d = _GENRES.get(lyric_genre.strip())
         if d is None:
-            return (f"'{lyric_genre}'은(는) 가사 장르 목록에 없습니다. 목록: {', '.join(genres.LYRIC_GENRES)}. "
+            return (f"'{lyric_genre}'은(는) 가사 장르 목록에 없습니다. 목록: {', '.join(LYRIC_GENRES)}. "
                     "목록에 없는 장르는 앱에서 '직접 입력'으로 쓸 수 있습니다.")
         keep([{"doc_id": genre_doc_id(d.genre), "text": d.text}])
         return f"가사 장르 '{d.genre}': 어울리는 멜로디 {', '.join(d.fit)} / 상반되는 멜로디 {', '.join(d.contrast)}"

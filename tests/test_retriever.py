@@ -1,5 +1,5 @@
 """RAG 파이프라인 테스트: 문서 조각 나누기, BM25 토큰, RRF, 하이브리드 순위. 실제 임베딩은 쓰지 않는다."""
-from retriever import DOC_PREFIX, hybrid, load_chunks, rrf, tokenize
+from qa.knowledge import DOC_PREFIX, hybrid, load_chunks, rrf, tokenize
 
 
 def test_chunks_from_guides_have_title_and_ids():

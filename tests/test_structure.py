@@ -1,9 +1,9 @@
 """곡 구조 테스트: 프리셋, 태그 변환(Verse만 번호), 짧은 표기, 순서 바꾸기, 구조 태그 줄 한 번에 넣기. LLM을 쓰지 않는다."""
 import pytest
 
-from provenance import USER
-from structure import DEFAULT_PRESET, PRESETS, SECTIONS, STRUCTURE_HELP, move, short, to_tags
-from versions import LyricError, SongStore
+from lyrics.provenance import USER
+from lyrics.structure import DEFAULT_PRESET, PRESETS, SECTIONS, STRUCTURE_HELP, move, short, to_tags
+from lyrics.versions import LyricError, SongStore
 
 
 def test_presets_match_user_spec():

@@ -3,8 +3,9 @@ import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 
-import agent
-from agent import GuardVerdict, mask_pii
+from qa import agent
+from qa.guard import mask_pii
+from qa.schemas import GuardVerdict
 
 DOCS = [{"doc_id": "doc-suno_style_tags#1", "text": "[Suno 스타일 태그 작성 가이드 > 스타일 입력란 태그] 쉼표로 나열"}]
 

@@ -1,5 +1,5 @@
 """줄별 출처 비율 계산 테스트 (가짜 모델·실호출 없음)."""
-from provenance import (COACH, USER, edit_line, merge_lines, new_line,
+from lyrics.provenance import (COACH, USER, edit_line, merge_lines, new_line,
                         provenance_label, ratio_text, user_ratio)
 
 

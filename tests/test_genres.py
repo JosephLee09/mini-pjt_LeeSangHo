@@ -1,6 +1,7 @@
 """장르 선택·추천 테스트 (가짜 검색기, 실호출·Chroma 없음)."""
-from genres import (DUMMY_NOTICE, GUIDE_DOCS, LYRIC_GENRES, MELODY_GENRES, USER_INPUT,
-                    GuideDoc, recommend_melody, select_lyric_genre, select_melody_genre)
+from genres.catalog import (DUMMY_NOTICE, GUIDE_DOCS, LYRIC_GENRES, MELODY_GENRES, USER_INPUT,
+                            recommend_melody, select_lyric_genre, select_melody_genre)
+from genres.schemas import GuideDoc
 
 
 def fake_retriever(query, k):
