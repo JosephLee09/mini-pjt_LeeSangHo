@@ -10,6 +10,7 @@ import pytest
 
 AppTest = pytest.importorskip("streamlit.testing.v1").AppTest
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
+NEW_SONG = "새 노래 만들기(1,2,3번 확정 후에 눌러주세요)"
 
 
 def click(at, label, nth=0):
@@ -27,7 +28,7 @@ def test_song_rows_and_commit(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)  # checkpoints.sqlite를 임시 폴더에 만든다
     at = AppTest.from_file(APP, default_timeout=30).run()
     at.text_input(key="new_title").set_value("새벽 기도").run()
-    click(at, "새 노래 만들기")
+    click(at, NEW_SONG)
     at.radio[0].set_value("직접 초안 모드").run()
     click(at, "줄 추가")
     click(at, "줄 추가")  # 이미 위젯이 있는 행이 있는 상태
@@ -36,9 +37,21 @@ def test_song_rows_and_commit(tmp_path, monkeypatch):
     at.text_input(key="text_1_L2").set_value("오늘도 감사해").run()
     click(at, "전체저장")  # 저장 안 한 2행도 함께 저장 후 노래 v1
     md = " ".join(m.value for m in at.markdown)
-    assert "**1행**" in md and "**2행**" in md and "**v1**" in md
+    assert [cb.label for cb in at.checkbox if cb.key.startswith("sel_")] == ["1행", "2행"]  # 행 번호 = 선택 상자
+    assert "**v1 · 사용자" in md and "(최신)" in md
     assert "1행 추가: 주님 손 잡고 걸어" in md and "2행 추가: 오늘도 감사해" in md
     assert not [b for b in at.button if b.label == "나누기"]
+    at.checkbox(key="sel_1_L2").check().run()  # 2행 선택 → 위로: 전체저장 v2에 '행 이동' 기록, v1은 접힘
+    press(at, "move_-1")
+    assert [ln.text for ln in at.session_state.store.current(1)] == ["오늘도 감사해", "주님 손 잡고 걸어"]
+    assert at.checkbox(key="sel_1_L2").value  # 선택은 이동 후에도 남는다
+    click(at, "전체저장")
+    md = " ".join(m.value for m in at.markdown)
+    assert "**v2 · 사용자" in md and "행 이동: 이전 2행 → 1행 (오늘도 감사해)" in md
+    assert [e.label for e in at.expander if e.label.startswith("v1 ")]  # 이전 버전은 접힌 상자
+    press(at, "move_1")  # 다시 원래 순서로
+    press(at, "unselect")
+    assert not at.checkbox(key="sel_1_L2").value
     press(at, "del_L2")  # 2행 삭제
     assert [ln.text for ln in at.session_state.store.current(1)] == ["주님 손 잡고 걸어"]
 
@@ -58,7 +71,7 @@ def test_row_coach_uses_context_and_applies_to_that_row(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     at = AppTest.from_file(APP, default_timeout=30).run()
     at.text_input(key="new_title").set_value("새벽 기도").run()
-    click(at, "새 노래 만들기")
+    click(at, NEW_SONG)
     store = at.session_state.store
     store.add_line(1, "주님 손 잡고 걸어", "user")
     store.add_line(1, "오늘도 감사해", "user")
@@ -76,13 +89,13 @@ def test_new_song_resets_screen(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     at = AppTest.from_file(APP, default_timeout=30).run()
     at.text_input(key="new_title").set_value("첫 노래").run()
-    click(at, "새 노래 만들기")
+    click(at, NEW_SONG)
     click(at, "줄 추가")
     at.text_input(key="topic").set_value("감사").run()
     at.selectbox(key="lg").set_value("위로·힐링").run()
     at.session_state["export"] = {"title": "첫 노래"}  # 내보내기 결과가 있던 상태를 흉내
     at.text_input(key="new_title").set_value("둘째 노래").run()
-    click(at, "새 노래 만들기")
+    click(at, NEW_SONG)
     assert at.selectbox(key="song_pick").value == "둘째 노래"
     assert at.text_input(key="new_title").value == ""
     assert at.text_input(key="topic").value == ""
@@ -98,7 +111,7 @@ def test_structure_preset_custom_and_direct_tags(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     at = AppTest.from_file(APP, default_timeout=30).run()
     at.text_input(key="new_title").set_value("구조 노래").run()
-    click(at, "새 노래 만들기")
+    click(at, NEW_SONG)
     assert at.selectbox(key="structure_preset").value == "표준 팝"
     at.selectbox(key="structure_preset").set_value("직접 구성").run()
     press(at, "sec_add_Intro")  # 표준 팝 뒤에 Intro 추가

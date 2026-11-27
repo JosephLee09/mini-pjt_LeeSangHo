@@ -24,7 +24,7 @@ def test_recommend_summarizes_and_labels():
     assert r["summary"] == "A 도구를 추천합니다"
     assert "더미 결과(실제 검색 아님)" in r["label"] and r["is_dummy"]
     assert r["summary"] != "\n".join(r["sources"])  # 목록 그대로가 아님
-    assert "가상영상툴 A" in llm.prompts[0]
+    assert "Runway" in llm.prompts[0]
 
 
 def test_search_is_swappable():

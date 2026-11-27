@@ -66,6 +66,13 @@ def diff_lines(prev: list[Line], now: list[Line]) -> list[dict]:
             out.append({"row": i, "line_id": l.id, "kind": "변경", "before": old[l.id][1].text, "after": l.text})
     out += [{"row": i, "line_id": lid, "kind": "삭제", "before": l.text, "after": ""}
             for lid, (i, l) in old.items() if lid not in new]
+    # 순서 이동: 양쪽에 다 있는 행끼리의 상대 순서가 바뀐 행만 '이동'으로 남긴다(추가·삭제로 번호만 밀린 행은 제외).
+    common_old = [l.id for l in prev if l.id in new]
+    common_new = [l.id for l in now if l.id in old]
+    rows_now = {l.id: (i, l) for i, l in enumerate(now, 1)}
+    out += [{"row": rows_now[lid][0], "line_id": lid, "kind": "이동", "before": str(old[lid][0]),
+             "after": rows_now[lid][1].text}
+            for k, lid in enumerate(common_new) if common_old[k] != lid]
     return out
 
 
@@ -75,6 +82,8 @@ def describe_change(c: dict) -> str:
         return f"{c['row']}행 추가: {c['after']}"
     if c["kind"] == "삭제":
         return f"(이전 {c['row']}행) 삭제: {c['before']}"
+    if c["kind"] == "이동":
+        return f"행 이동: 이전 {c['before']}행 → {c['row']}행 ({c['after']})"
     return f"{c['row']}행: {c['before']} → {c['after']}"
 
 
@@ -93,7 +102,19 @@ def _load(raw: str | None) -> Line | None:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    """현지 시각(시간대 표시 포함, 예: 2026-11-27T10:34:13+09:00)."""
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def local_time(iso: str) -> str:
+    """저장된 시각을 현지 시각 'YYYY-MM-DD HH:MM'으로. 예전에 UTC(+00:00)로 저장된 기록도 현지 시각으로 바꿔 보여 준다."""
+    try:
+        t = datetime.fromisoformat(iso)
+    except (TypeError, ValueError):
+        return str(iso)[:16]
+    if t.tzinfo is None:  # 시간대가 없으면 UTC로 본다(예전 기록 방식)
+        t = t.replace(tzinfo=timezone.utc)
+    return t.astimezone().strftime("%Y-%m-%d %H:%M")
 
 
 class SongStore:
@@ -214,6 +235,29 @@ class SongStore:
             before = self._get(c, song_id, line_id)
             c.execute("UPDATE song_lines SET deleted=1 WHERE song_id=? AND line_id=?", (song_id, line_id))
             self._version(c, song_id, line_id, actor, "삭제", before, None)
+
+    def move_lines(self, song_id: int, line_ids: list[str], step: int) -> None:
+        """선택한 행들을 한 칸 위(step=-1)·아래(+1)로 옮긴다. 내용은 그대로라 행 버전은 남기지 않는다.
+
+        떨어져 있는 행도 각자 한 칸씩 움직이고, 붙어 있는 행은 덩어리로 함께 움직인다.
+        맨 위(아래)에 닿은 행과 그 행에 붙은 선택 행은 그 자리에 머문다. 하나도 못 움직이면 거부한다.
+        """
+        with self._tx() as c:
+            ids = [l.id for l in self._current(c, song_id)]
+            sel = set(line_ids) & set(ids)
+            if not sel:
+                raise LyricError("옮길 행을 먼저 선택하세요.")
+            order = range(len(ids)) if step < 0 else range(len(ids) - 1, -1, -1)
+            moved = False
+            for i in order:
+                j = i + step
+                if ids[i] in sel and 0 <= j < len(ids) and ids[j] not in sel:
+                    ids[i], ids[j] = ids[j], ids[i]
+                    moved = True
+            if not moved:
+                raise LyricError("더 옮길 수 없습니다.")
+            for pos, lid in enumerate(ids, 1):  # 지운 행은 순서 계산에서 빠지므로 남은 행만 다시 번호를 매긴다
+                c.execute("UPDATE song_lines SET pos=? WHERE song_id=? AND line_id=?", (pos, song_id, lid))
 
     def merge_with_next(self, song_id: int, line_id: str, actor: str) -> None:
         """이 행과 바로 다음 행을 합친다. 글자별 출처를 그대로 옮기고 다음 행은 삭제로 기록한다."""

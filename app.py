@@ -24,7 +24,7 @@ from quality import QUALITY_CRITERIA, score_quality
 import structure as sc
 from search import DUMMY_LABEL
 from supervisor import COACH as COACH_AGENT, MV, SUNO, run_request
-from versions import LyricError, SongStore, check_export, describe_change
+from versions import LyricError, SongStore, check_export, describe_change, local_time
 
 OWN = "직접 입력"  # 장르 선택 목록의 직접 입력 항목
 ACTOR_KO = {USER: "사용자", COACH: "코치"}
@@ -122,13 +122,17 @@ def reset_song_state():
         del st.session_state[k]
 
 
+NEW_SONG_LABEL = "새 노래 만들기(1,2,3번 확정 후에 눌러주세요)"
+
+
 def song_section(store: SongStore) -> dict | None:
     st.subheader("0. 노래 제목")
     if st.session_state.pop("clear_new_title", False):  # 만든 뒤 입력칸 비우기(위젯 생성 전에만 가능)
         st.session_state.new_title = ""
-    c = st.columns([3, 3, 1])
+    c = st.columns([3, 3, 1.6], vertical_alignment="bottom")
     new_title = c[1].text_input("새 노래 제목", key="new_title")
-    if c[2].button("새 노래 만들기") and run_store(store.create_song, new_title, ok="노래를 만들었습니다."):
+    if c[2].button(NEW_SONG_LABEL, help="작업중인 내용이 초기화됩니다!") and run_store(
+            store.create_song, new_title, ok="노래를 만들었습니다."):
         st.session_state.song_pick = new_title.strip()  # 노래 선택 위젯보다 먼저 실행되므로 값을 바꿀 수 있다
         st.session_state.clear_new_title = True
         st.rerun()
@@ -241,14 +245,40 @@ def draft_section(store: SongStore, song: dict, mode_key: str, seq: list[str]):
             st.error(f"AI 초안 실패: {e}")
 
 
+def skey(song_id: int, line_id: str) -> str:
+    return f"sel_{song_id}_{line_id}"
+
+
+def move_bar(store: SongStore, sid: int, lines):
+    """선택한 행(체크박스)을 한꺼번에 위·아래로 옮기는 막대. 선택은 이동 후에도 남아 여러 번 누를 수 있다.
+
+    이동은 내용이 그대로라 행 버전은 남기지 않고, 전체저장 때 '행 이동'으로 기록된다.
+    체크박스보다 먼저 그려지므로 선택 해제(체크박스 값 변경)를 여기서 할 수 있다.
+    """
+    picked = [ln.id for ln in lines if st.session_state.get(skey(sid, ln.id))]
+    b = st.columns([2.2, 1, 1, 1], vertical_alignment="center")
+    rows = [str(i) for i, ln in enumerate(lines, 1) if ln.id in picked]
+    b[0].caption(f"선택: {', '.join(rows)}행" if rows else "행 앞 체크박스로 옮길 행을 고르세요(여러 개 가능)")
+    for col, label, step in ((b[1], ":material/arrow_upward: 선택 행 위로", -1),
+                             (b[2], ":material/arrow_downward: 선택 행 아래로", +1)):
+        if col.button(label, key=f"move_{step}", disabled=not picked):
+            if run_store(store.move_lines, sid, picked, step):
+                st.rerun()
+    if b[3].button("선택 해제", key="unselect", disabled=not picked):
+        for lid in picked:
+            st.session_state[skey(sid, lid)] = False
+        st.rerun()
+
+
 def editor_section(store: SongStore, song: dict, mode_key: str):
     st.subheader("4. 줄 단위 편집기")
     sid = song["id"]
     lines = store.current(sid)
     sync_widgets(sid, lines)
+    move_bar(store, sid, lines)
     for i, ln in enumerate(lines, 1):
-        c = st.columns([0.6, 4.4, 2.4, 0.8, 0.8, 0.8, 0.8], vertical_alignment="center")
-        c[0].markdown(f"**{i}행**")
+        c = st.columns([1, 4, 2.2, 0.6, 0.6, 0.6, 0.7], vertical_alignment="center")
+        c[0].checkbox(f"{i}행", key=skey(sid, ln.id))
         c[1].text_input(f"{i}행", key=tkey(sid, ln.id), label_visibility="collapsed")
         dirty = typed(sid, ln) != ln.text
         label = "구간 태그" if ln.is_tag else f"{ratio_text(ln)} · {provenance_label(ln, mode_key)}"
@@ -314,12 +344,23 @@ def history_section(store: SongStore, song: dict, lines):
     hist = store.song_history(sid)
     if st.session_state.pop("last_commit", None):
         st.success(f"전체저장 완료: '{song['title']}' v{hist[-1]['song_ver']}")
-    with st.expander(f"노래 버전 기록 ({len(hist)}개)", expanded=bool(hist)):
-        if not hist:
-            st.caption("아직 전체저장한 버전이 없습니다.")
-        for v in reversed(hist):
-            st.markdown(f"**v{v['song_ver']}** · {ACTOR_KO.get(v['actor'], v['actor'])} · {v['created_at'][:16]}")
-            st.markdown("\n".join(f"- {describe_change(c)}" for c in v["changes"]))
+    # 최신 버전만 펼쳐 보이고 이전 버전은 접어 둔다(클릭하면 펼침).
+    st.markdown(f"**노래 버전 기록** ({len(hist)}개)")
+    if not hist:
+        st.caption("아직 전체저장한 버전이 없습니다.")
+
+    def head(v):
+        return f"v{v['song_ver']} · {ACTOR_KO.get(v['actor'], v['actor'])} · {local_time(v['created_at'])}"
+
+    def body(v):
+        return "\n".join(f"- {describe_change(c)}" for c in v["changes"])
+    if hist:
+        with st.container(border=True):
+            st.markdown(f"**{head(hist[-1])}** (최신)")
+            st.markdown(body(hist[-1]))
+    for v in reversed(hist[:-1]):
+        with st.expander(head(v)):
+            st.markdown(body(v))
     with st.expander("행 기록 · 되돌리기"):
         if not lines:
             st.caption("행이 없습니다.")

@@ -133,3 +133,45 @@ def test_diff_lines_rows():
     assert diff_lines([a, b], [new_line("L2", "b", USER), new_line("L3", "c", USER)]) == [
         {"row": 2, "line_id": "L3", "kind": "추가", "before": "", "after": "c"},
         {"row": 1, "line_id": "L1", "kind": "삭제", "before": "a", "after": ""}]
+
+
+def test_move_line_and_order_change_recorded(store, song):
+    """줄 이동: 행 버전은 남기지 않고, 전체저장 기록에는 '행 이동'으로 남는다. 앞에 행을 추가해 번호만 밀린 행은 이동이 아니다."""
+    a, b, c = (store.add_line(song, t, USER) for t in ("가", "나", "다"))
+    store.commit_song(song, USER)
+    store.move_lines(song, [c.id], -1)  # 가 다 나
+    assert [l.text for l in store.current(song)] == ["가", "다", "나"]
+    assert len(store.line_history(song, c.id)) == 1
+    with pytest.raises(LyricError, match="옮길"):
+        store.move_lines(song, [a.id], -1)
+    with pytest.raises(LyricError, match="선택"):
+        store.move_lines(song, [], +1)
+    store.commit_song(song, USER)
+    assert [describe_change(x) for x in store.song_history(song)[-1]["changes"]] == [
+        "행 이동: 이전 3행 → 2행 (다)", "행 이동: 이전 2행 → 3행 (나)"]
+    assert [x["kind"] for x in diff_lines([new_line("L1", "a", USER)],
+                                          [new_line("L0", "z", USER), new_line("L1", "a", USER)])] == ["추가"]
+
+
+def test_move_multiple_selected_lines(store, song):
+    """여러 행 선택 이동: 붙은 행은 덩어리로, 떨어진 행은 각자 한 칸씩. 끝에 닿은 행과 붙은 선택 행은 그대로."""
+    ids = [store.add_line(song, t, USER).id for t in "ABCDEF"]
+    texts = lambda: "".join(l.text for l in store.current(song))  # noqa: E731
+    store.move_lines(song, [ids[2], ids[3]], -1)  # C D 덩어리를 위로
+    assert texts() == "ACDBEF"
+    store.move_lines(song, [ids[0], ids[2], ids[5]], -1)  # A는 맨 위라 그대로, A에 붙은 C도 그대로, F만 한 칸
+    assert texts() == "ACDBFE"
+    store.move_lines(song, [ids[2], ids[0]], +1)  # A C 덩어리를 아래로
+    assert texts() == "DACBFE"
+
+
+def test_local_time_shows_local_clock():
+    """예전 UTC 기록도 현지 시각으로 바꿔 보여 준다(이 PC는 한국 시간)."""
+    from datetime import datetime, timezone
+    from versions import _now, local_time
+    utc = datetime(2026, 11, 27, 1, 30, tzinfo=timezone.utc)
+    expect = utc.astimezone().strftime("%Y-%m-%d %H:%M")  # 한국 PC면 '2026-11-27 10:30'
+    assert local_time(utc.isoformat()) == expect  # 예전 UTC 기록
+    assert local_time("2026-11-27T10:30:00+09:00") == expect  # 같은 순간의 한국 시각 기록
+    assert local_time("2026-11-27T01:30:00") == expect  # 시간대 없는 값은 UTC로 본다
+    assert _now()[-6:] == datetime.now().astimezone().isoformat()[-6:]  # 새 기록은 현지 시간대(+09:00)로 저장

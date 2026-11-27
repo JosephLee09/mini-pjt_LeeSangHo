@@ -15,8 +15,8 @@ import json
 import re
 from datetime import datetime
 
-from provenance import Line, provenance_label, ratio_text
-from versions import LyricError, check_export, describe_change
+from provenance import Line, provenance_label, ratio_text, song_label, song_ratio
+from versions import LyricError, check_export, describe_change, local_time
 
 
 def suno_lyrics(lines: list[Line]) -> str:
@@ -55,6 +55,9 @@ def build_export(title: str, lines: list[Line], mode: str, style_tags: str, scen
             {"row": i, "line_id": ln.id, "text": ln.text, "is_tag": ln.is_tag,
              "user_ratio": ratio_text(ln), "label": provenance_label(ln, mode)}
             for i, ln in enumerate(lines, 1)],
+        # 곡 전체 합계: 구간 태그 줄을 뺀 모든 글자 기준
+        "song_provenance": {"user_ratio": "-" if song_ratio(lines) is None else f"{song_ratio(lines)}%",
+                            "label": song_label(lines)},
         "version_history": [
             {"song_version": v["song_ver"], "actor": v["actor"], "created_at": v["created_at"],
              "changes": v["changes"]}
@@ -89,8 +92,10 @@ def to_markdown(data: dict) -> str:
     out += ["", "## 줄별 출처", "| 행 | 가사 | 사용자 비율 | 표시 |", "|---|---|---|---|"]
     for p in data["line_provenance"]:
         out.append(f"| {p['row']} | {p['text']} | {p['user_ratio']} | {p['label']} |")
+    sp = data["song_provenance"]
+    out.append(f"| **전체** | **곡 전체** | **{sp['user_ratio']}** | **{sp['label']}** |")
     out += ["", "## 노래 버전 이력"]
     for v in data["version_history"]:
-        out.append(f"- v{v['song_version']} ({v['created_at'][:16]})")
+        out.append(f"- v{v['song_version']} ({local_time(v['created_at'])})")
         out += [f"  - {describe_change(c)}" for c in v["changes"]]
     return "\n".join(out)

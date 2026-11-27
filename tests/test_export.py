@@ -61,3 +61,12 @@ def test_version_timestamp_filenames_and_suno_md(tmp_path):
     assert data["created_at"] in md and "[Verse]" in md and "ballad, warm piano" in md
     assert "dawn alley, slow dolly shot" in md and "줄별 출처" not in md and "버전 이력" not in md
     assert build_export("t", lines, "ai", "", [], [])["song_version"] == 0  # 전체저장 전
+
+
+def test_song_total_row():
+    """줄별 출처 표 끝에 곡 전체 합계: 구간 태그를 뺀 모든 글자 기준(코치 6글자 + 사용자 3글자 → 사용자 33%)."""
+    lines = [new_line("t", "[Verse]", USER), new_line("a", "주님 손에 안겨", COACH),  # 주님손에안겨 6글자
+             new_line("b", "내 마음", USER)]  # 내마음 3글자
+    data = build_export("t", lines, "ai", "", [], [])
+    assert data["song_provenance"] == {"user_ratio": "33%", "label": "AI 제안 67%, 사용자 수정 33%"}
+    assert "| **전체** | **곡 전체** | **33%** | **AI 제안 67%, 사용자 수정 33%** |" in to_markdown(data)

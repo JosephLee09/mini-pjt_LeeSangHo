@@ -102,6 +102,22 @@ def user_ratio(line: Line) -> int | None:
     return None if n == 0 else (200 * u + n) // (2 * n)  # 반올림(0.5 올림)
 
 
+def song_ratio(lines: list[Line]) -> int | None:
+    """곡 전체 사용자 비율(정수 %): 구간 태그 줄을 뺀 모든 줄의 사용자 글자 수 / 전체 글자 수. 글자가 없으면 None."""
+    u = n = 0
+    for ln in lines:
+        if not ln.is_tag:
+            a, b = user_chars(ln)
+            u, n = u + a, n + b
+    return None if n == 0 else (200 * u + n) // (2 * n)
+
+
+def song_label(lines: list[Line]) -> str:
+    """곡 전체 표시: 'AI 제안 xx%, 사용자 수정 yy%' (yy = 곡 전체 사용자 비율)."""
+    r = song_ratio(lines)
+    return "-" if r is None else f"AI 제안 {100 - r}%, 사용자 수정 {r}%"
+
+
 def ratio_text(line: Line) -> str:
     """비율 표시: 숫자 % 또는 '-'. 구간 태그 줄은 빈 문자열."""
     if line.is_tag:
